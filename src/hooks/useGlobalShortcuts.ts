@@ -1,11 +1,18 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
 
+import { useFindStore } from "@/stores/useFindStore";
 import { useFocusModeStore } from "@/stores/useFocusModeStore";
 import { usePageStore } from "@/stores/usePageStore";
 import { useSearchStore } from "@/stores/useSearchStore";
 
 const WORKSPACE_ID = "default";
+
+/** Text selected on the page, offered as the first thing to find (like the browser's own find). */
+function selectedSingleLine(): string {
+  const text = window.getSelection()?.toString() ?? "";
+  return text.length > 0 && text.length <= 100 && !/[\r\n]/.test(text) ? text : "";
+}
 
 export function useGlobalShortcuts() {
   const toggleCommandPalette = useSearchStore((s) => s.toggleCommandPalette);
@@ -22,6 +29,20 @@ export function useGlobalShortcuts() {
       if (key === "f" && event.shiftKey) {
         event.preventDefault();
         useFocusModeStore.getState().toggle();
+      } else if (key === "f") {
+        // Only where a page is on screen; elsewhere the browser's own find is left alone.
+        const find = useFindStore.getState();
+        if (find.pageId === null) return;
+        event.preventDefault();
+        const selected = selectedSingleLine();
+        if (selected) find.setQuery(selected);
+        find.open();
+      } else if (key === "g") {
+        const find = useFindStore.getState();
+        if (!find.isOpen) return;
+        event.preventDefault();
+        if (event.shiftKey) find.previous();
+        else find.next();
       } else if (key === "k") {
         event.preventDefault();
         toggleCommandPalette();

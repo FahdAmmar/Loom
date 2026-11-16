@@ -1,9 +1,8 @@
-import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
-
 /**
- * Normalized shape every domain module throws on failure, so UI code
- * never has to branch on whether it received an AxiosError, a plain
- * Error, or something else.
+ * The one error shape every `src/api/` module throws, so UI code never has
+ * to branch on what kind of failure it received. There is no HTTP client
+ * here on purpose: the app makes no network calls. The day a real backend
+ * exists, its client (and error mapping into `ApiError`) is added in this file.
  */
 export class ApiError extends Error {
   status?: number;
@@ -16,32 +15,3 @@ export class ApiError extends Error {
     this.cause = cause;
   }
 }
-
-export const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? "/api",
-  timeout: 10_000,
-  headers: { "Content-Type": "application/json" },
-});
-
-// Request interceptor — attach an auth token once real auth exists.
-apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  const token = localStorage.getItem("loom-auth-token");
-  if (token) {
-    config.headers.set("Authorization", `Bearer ${token}`);
-  }
-  return config;
-});
-
-// Response interceptor — unwrap `data` and normalize errors so callers
-// never touch the raw Axios response/error shape.
-apiClient.interceptors.response.use(
-  (response) => response,
-  (error: AxiosError) => {
-    const status = error.response?.status;
-    const message =
-      (error.response?.data as { message?: string } | undefined)?.message ??
-      error.message ??
-      "Something went wrong talking to the server.";
-    return Promise.reject(new ApiError(message, status, error));
-  },
-);

@@ -5,6 +5,7 @@ import {
   extractWikilinkTitles,
   markdownToBlocks,
 } from "@/features/markdown/importMarkdown";
+import { makeBlock } from "@/test/fixtures";
 
 const noResolve = () => null;
 
@@ -17,6 +18,16 @@ describe("extractWikilinkTitles", () => {
   it("deduplicates repeated mentions of the same title", () => {
     const md = "[[Notes]] and again [[Notes]].";
     expect(extractWikilinkTitles(md)).toEqual(["Notes"]);
+  });
+
+  it("counts [[Page#Heading]] as a mention of the page", () => {
+    const md = "See [[Notes#Intro]] and [[Notes]].";
+    expect(extractWikilinkTitles(md)).toEqual(["Notes"]);
+  });
+
+  it("counts [[Page^blockId]] as a mention of the page", () => {
+    const md = "See [[Notes^block-1]] and [[C^2 notes^block-2]].";
+    expect(extractWikilinkTitles(md)).toEqual(["Notes", "C^2 notes"]);
   });
 
   it("returns an empty array when there are no wikilinks", () => {
@@ -130,6 +141,82 @@ describe("markdownToBlocks", () => {
     );
   });
 
+  it("turns [[Page#Heading]] into a link to the page", () => {
+    const resolve = (title: string) => (title === "Getting Started" ? "page-123" : null);
+    const blocks = markdownToBlocks("See [[Getting Started#Install]] now.", resolve);
+    expect(blocks[0].content.html).toBe(
+      'See <span data-page-link="" data-page-id="page-123" class="page-link-chip">↗ Getting Started</span> now.',
+    );
+  });
+
+  describe("[[Page^blockId]]", () => {
+    const resolveTitle = (title: string) => (title === "Shopping" ? "page-9" : null);
+    const milk = makeBlock(
+      "paragraph",
+      { html: "<p>Buy milk</p>" },
+      { id: "block-5", pageId: "page-9" },
+    );
+    const resolveBlock = (pageId: string, blockId: string) =>
+      pageId === milk.pageId && blockId === milk.id ? milk : null;
+
+    it("restores the chip, with the block's first words, when the block exists", () => {
+      const blocks = markdownToBlocks("See [[Shopping^block-5]].", resolveTitle, resolveBlock);
+
+      expect(blocks[0].content.html).toBe(
+        'See <span data-page-link="" data-page-id="page-9" data-target-block="block-5" data-heading="Buy milk" data-block-link="" class="page-link-chip">↗ Shopping › Buy milk</span>.',
+      );
+    });
+
+    it("becomes a link to the page when the block is gone", () => {
+      const blocks = markdownToBlocks(
+        "See [[Shopping^block-404]].",
+        resolveTitle,
+        resolveBlock,
+      );
+
+      expect(blocks[0].content.html).toBe(
+        'See <span data-page-link="" data-page-id="page-9" class="page-link-chip">↗ Shopping</span>.',
+      );
+    });
+
+    it("becomes a link to the page when the block has no text to show", () => {
+      const divider = makeBlock("divider", {}, { id: "block-6", pageId: "page-9" });
+      const blocks = markdownToBlocks("[[Shopping^block-6]]", resolveTitle, () => divider);
+
+      expect(blocks[0].content.html).not.toContain("data-target-block");
+      expect(blocks[0].content.html).toContain("↗ Shopping</span>");
+    });
+
+    it("becomes a link to the page when no block resolver is given", () => {
+      const blocks = markdownToBlocks("[[Shopping^block-5]]", resolveTitle);
+
+      expect(blocks[0].content.html).toBe(
+        '<span data-page-link="" data-page-id="page-9" class="page-link-chip">↗ Shopping</span>',
+      );
+    });
+
+    it("leaves the text alone when the page is not found", () => {
+      const blocks = markdownToBlocks("[[Nowhere^block-5]]", resolveTitle, resolveBlock);
+
+      expect(blocks[0].content.html).toBe("[[Nowhere^block-5]]");
+    });
+
+    it("prefers a page whose own title contains a ^", () => {
+      const resolve = (title: string) => (title === "C^2 notes" ? "page-3" : null);
+      const blocks = markdownToBlocks("[[C^2 notes]]", resolve, resolveBlock);
+
+      expect(blocks[0].content.html).toContain('data-page-id="page-3"');
+      expect(blocks[0].content.html).not.toContain("data-target-block");
+    });
+  });
+
+  it("prefers a page whose own title contains a #", () => {
+    const resolve = (title: string) => (title === "C# basics" ? "page-7" : null);
+    const blocks = markdownToBlocks("See [[C# basics]].", resolve);
+    expect(blocks[0].content.html).toContain('data-page-id="page-7"');
+    expect(blocks[0].content.html).toContain("↗ C# basics</span>");
+  });
+
   it("leaves a wikilink as plain [[Title]] text when resolveTitle can't find it", () => {
     const blocks = markdownToBlocks("See [[Nowhere]] for more.", noResolve);
     expect(blocks[0].content.html).toBe("See [[Nowhere]] for more.");
@@ -147,5 +234,58 @@ describe("markdownToBlocks", () => {
 
   it("returns an empty array for a blank document", () => {
     expect(markdownToBlocks("", noResolve)).toEqual([]);
+  });
+});
+
+describe("![[Page]] embeds", () => {
+  const resolveTitle = (title: string) => (title === "Welcome to Loom" ? "page-1" : null);
+
+  it("turns a line that is only ![[Title]] into an embed of that page", () => {
+    expect(markdownToBlocks("![[Welcome to Loom]]", resolveTitle)).toEqual([
+      { type: "pageEmbed", content: { pageId: "page-1" } },
+    ]);
+  });
+
+  it("embeds the whole page for ![[Title#Heading]], as a heading link links the page", () => {
+    expect(markdownToBlocks("![[Welcome to Loom#Intro]]", resolveTitle)).toEqual([
+      { type: "pageEmbed", content: { pageId: "page-1" } },
+    ]);
+  });
+
+  it("keeps an unknown page as text rather than making an empty embed", () => {
+    const [block] = markdownToBlocks("![[Nowhere]]", resolveTitle);
+    expect(block.type).toBe("paragraph");
+  });
+
+  it("keeps ![[Title^id]] as text, because an embed shows a page and not one block", () => {
+    const [block] = markdownToBlocks("![[Welcome to Loom^block-5]]", resolveTitle);
+    expect(block.type).toBe("paragraph");
+  });
+
+  it("leaves an embed written inside a sentence as text", () => {
+    const [block] = markdownToBlocks("See ![[Welcome to Loom]] here", resolveTitle);
+    expect(block.type).toBe("paragraph");
+  });
+
+  it("prefers a page whose title contains # over page + heading", () => {
+    const resolve = (title: string) =>
+      ({ "C# Notes": "page-csharp", C: "page-c" })[title] ?? null;
+    expect(markdownToBlocks("![[C# Notes]]", resolve)).toEqual([
+      { type: "pageEmbed", content: { pageId: "page-csharp" } },
+    ]);
+    expect(markdownToBlocks("![[C#Notes]]", resolve)).toEqual([
+      { type: "pageEmbed", content: { pageId: "page-c" } },
+    ]);
+  });
+
+  it("prefers a page whose title contains ^ over a block target", () => {
+    const resolve = (title: string) => (title === "Power^2" ? "page-power" : null);
+    expect(markdownToBlocks("![[Power^2]]", resolve)).toEqual([
+      { type: "pageEmbed", content: { pageId: "page-power" } },
+    ]);
+  });
+
+  it("still counts the page among the titles to resolve or create", () => {
+    expect(extractWikilinkTitles("![[Welcome to Loom]]")).toEqual(["Welcome to Loom"]);
   });
 });

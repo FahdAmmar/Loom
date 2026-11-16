@@ -44,11 +44,14 @@ export function ImageBlockView({
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      toast("That file isn't an image.", "error");
+      toast(t("upload.notImage"), "error");
       return;
     }
     if (file.size > MAX_UPLOAD_BYTES) {
-      toast(`Images must be under ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB.`, "error");
+      toast(
+        t("upload.imageTooLarge", { max: Math.round(MAX_UPLOAD_BYTES / 1024 / 1024) }),
+        "error",
+      );
       return;
     }
 
@@ -58,7 +61,7 @@ export function ImageBlockView({
       setDraftUrl(dataUrl);
       commit(dataUrl, draftAlt || file.name.replace(/\.[^.]+$/, ""));
     } catch {
-      toast("Couldn't read that file.", "error");
+      toast(t("upload.readFailed"), "error");
     } finally {
       setUploading(false);
     }
@@ -69,7 +72,7 @@ export function ImageBlockView({
       <div className="border-border flex flex-col gap-3 rounded-md border border-dashed p-4">
         <div className="text-muted-foreground flex items-center gap-2 text-sm">
           <ImageIcon className="size-4" />
-          Add an image
+          {t("image.add")}
         </div>
 
         <input
@@ -92,12 +95,12 @@ export function ImageBlockView({
           ) : (
             <Upload className="size-3.5" />
           )}
-          {isUploading ? "Uploading…" : "Upload a file"}
+          {t(isUploading ? "upload.uploading" : "upload.chooseFile")}
         </Button>
 
         <div className="text-text-faint flex items-center gap-2 text-xs">
           <div className="border-border h-px flex-1 border-t" />
-          or paste a link
+          {t("image.orLink")}
           <div className="border-border h-px flex-1 border-t" />
         </div>
 
@@ -115,7 +118,7 @@ export function ImageBlockView({
           value={draftAlt}
           onChange={(e) => setDraftAlt(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && commit()}
-          placeholder="Alt text (for screen readers)"
+          placeholder={t("image.altPlaceholder")}
           className="border-border focus-visible:border-ring rounded-md border bg-transparent px-2.5 py-1.5 text-sm outline-none"
         />
         <Button
@@ -124,7 +127,7 @@ export function ImageBlockView({
           onClick={() => commit()}
           disabled={!draftUrl.trim()}
         >
-          Add image
+          {t("image.addConfirm")}
         </Button>
       </div>
     );
@@ -173,7 +176,7 @@ export function ImageBlockView({
           setDraftAlt(alt ?? "");
           setEditing(true);
         }}
-        aria-label="Edit image"
+        aria-label={t("image.edit")}
         className="bg-background/90 text-muted-foreground absolute end-2 top-2 flex size-8 items-center justify-center rounded-md opacity-0 group-hover:opacity-100"
       >
         <Pencil className="size-3.5" />

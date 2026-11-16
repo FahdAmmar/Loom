@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ChevronLeft,
+  ChevronRight,
   Compass,
   FilePlus,
   FileText,
@@ -8,16 +10,19 @@ import {
   Moon,
   Network,
   PanelLeft,
+  PanelRightClose,
   Search,
   Settings,
   Sun,
   Tag,
+  X,
 } from "lucide-react";
 import { useNavigate } from "react-router";
 
 import * as searchApi from "@/api/search";
 import type { SearchResult } from "@/api/search";
 import { Dialog } from "@/components/ui/dialog";
+import { useTabActions } from "@/hooks/useTabActions";
 import { useTheme } from "@/hooks/useTheme";
 import { useSearchStore } from "@/stores/useSearchStore";
 import { describeFilters } from "@/features/search/describeFilters";
@@ -29,6 +34,8 @@ import { useOnboardingStore } from "@/stores/useOnboardingStore";
 import { useShortcutsDialogStore } from "@/stores/useShortcutsDialogStore";
 import { useSidebarStore } from "@/stores/useSidebarStore";
 import { usePageStore } from "@/stores/usePageStore";
+import { useSplitViewStore } from "@/stores/useSplitViewStore";
+import { useTabsStore } from "@/stores/useTabsStore";
 
 const WORKSPACE_ID = "default";
 
@@ -40,6 +47,7 @@ type PaletteItem =
       label: string;
       snippet?: string;
       tagName?: string;
+      aliasName?: string;
       pageId: string;
     }
   | { kind: "create"; id: string; label: string };
@@ -57,6 +65,11 @@ export function CommandPalette() {
   const openTour = useOnboardingStore((s) => s.open);
   const openShortcuts = useShortcutsDialogStore((s) => s.open);
   const { resolvedTheme, setTheme } = useTheme();
+  const tabCount = useTabsStore((s) => s.tabs.length);
+  const activeTabId = useTabsStore((s) => s.activeTabId);
+  const hasSplit = useSplitViewStore((s) => s.pageId !== null);
+  const closeSplit = useSplitViewStore((s) => s.close);
+  const { cycle: cycleTab, close: closeTab } = useTabActions();
 
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -97,6 +110,62 @@ export function CommandPalette() {
     const page = await createPage(WORKSPACE_ID, null);
     navigate(`/w/${WORKSPACE_ID}/p/${page.id}`, { viewTransition: true });
   }
+
+  // Tab commands only make sense once there is another tab to go to.
+  const tabActions: PaletteItem[] =
+    tabCount < 2
+      ? []
+      : [
+          {
+            kind: "action",
+            id: "next-tab",
+            label: t("palette.nextTab"),
+            icon: ChevronRight,
+            run: () => {
+              close();
+              cycleTab(1);
+            },
+          },
+          {
+            kind: "action",
+            id: "previous-tab",
+            label: t("palette.previousTab"),
+            icon: ChevronLeft,
+            run: () => {
+              close();
+              cycleTab(-1);
+            },
+          },
+          ...(activeTabId === null
+            ? []
+            : [
+                {
+                  kind: "action" as const,
+                  id: "close-tab",
+                  label: t("palette.closeTab"),
+                  icon: X,
+                  run: () => {
+                    close();
+                    closeTab(activeTabId);
+                  },
+                },
+              ]),
+        ];
+
+  const splitActions: PaletteItem[] = hasSplit
+    ? [
+        {
+          kind: "action",
+          id: "close-split",
+          label: t("palette.closeSplit"),
+          icon: PanelRightClose,
+          run: () => {
+            close();
+            closeSplit();
+          },
+        },
+      ]
+    : [];
 
   const staticActions: PaletteItem[] = [
     {
@@ -176,6 +245,8 @@ export function CommandPalette() {
         setTheme(resolvedTheme === "dark" ? "light" : "dark");
       },
     },
+    ...tabActions,
+    ...splitActions,
   ];
 
   const parsedQuery = parseSearchQuery(query);
@@ -199,6 +270,7 @@ export function CommandPalette() {
         label: result.page.title,
         snippet: result.snippet,
         tagName: result.tagName,
+        aliasName: result.aliasName,
         pageId: result.page.id,
       }))
     : recentPageIds
@@ -354,6 +426,11 @@ export function CommandPalette() {
                 <span className="text-foreground block truncate">{item.label}</span>
                 {item.kind === "page" && item.snippet && (
                   <span className="text-text-faint block truncate text-xs">{item.snippet}</span>
+                )}
+                {item.kind === "page" && item.aliasName && (
+                  <span dir="auto" className="text-text-faint block truncate text-xs">
+                    {t("palette.aliasOf", { alias: item.aliasName })}
+                  </span>
                 )}
                 {item.kind === "page" && item.tagName && (
                   <span className="text-text-faint block truncate text-xs">

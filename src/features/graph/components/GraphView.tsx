@@ -11,6 +11,8 @@ import {
   nodeRadius,
   type GraphNodeLayout,
 } from "@/features/graph/computeGraphLayout";
+import { useT } from "@/i18n/useT";
+import { normalizeForSearch } from "@/lib/normalizeText";
 import { cn } from "@/lib/utils";
 import { TAG_COLOR_CLASSES } from "@/lib/tagColors";
 import { usePageStore } from "@/stores/usePageStore";
@@ -50,6 +52,7 @@ function trimmedEdgePoints(
 }
 
 export function GraphView() {
+  const t = useT();
   const navigate = useNavigate();
   const pagesById = usePageStore((s) => s.pagesById);
   const tagsById = useTagStore((s) => s.tagsById);
@@ -94,7 +97,7 @@ export function GraphView() {
 
   const availableTags: Tag[] = useMemo(() => {
     const usedTagIds = new Set(pageTags.map((pt) => pt.tagId));
-    return Object.values(tagsById).filter((t) => usedTagIds.has(t.id));
+    return Object.values(tagsById).filter((tag) => usedTagIds.has(tag.id));
   }, [pageTags, tagsById]);
 
   useEffect(() => {
@@ -161,12 +164,12 @@ export function GraphView() {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [hoveredId, simVersion]);
 
-  const normalizedQuery = query.trim().toLowerCase();
+  const normalizedQuery = normalizeForSearch(query.trim());
 
   function isNodeDimmed(id: string, title: string): boolean {
     if (activeTagId && !tagIdsByPage.get(id)?.has(activeTagId)) return true;
     if (neighborIds) return !neighborIds.has(id);
-    if (normalizedQuery) return !title.toLowerCase().includes(normalizedQuery);
+    if (normalizedQuery) return !normalizeForSearch(title).includes(normalizedQuery);
     return false;
   }
 
@@ -183,7 +186,7 @@ export function GraphView() {
   function shouldShowLabel(node: GraphNodeLayout, dimmed: boolean): boolean {
     if (dimmed) return false;
     if (hoveredId) return neighborIds?.has(node.id) ?? false;
-    if (normalizedQuery) return node.title.toLowerCase().includes(normalizedQuery);
+    if (normalizedQuery) return normalizeForSearch(node.title).includes(normalizedQuery);
     return transform.k >= LABEL_ZOOM_THRESHOLD;
   }
 
@@ -193,12 +196,12 @@ export function GraphView() {
 
   /** Zooms toward the center of the current viewport — used by the +/- buttons. */
   function zoomBy(factor: number) {
-    setTransform((t) => {
-      const nextK = clampScale(t.k * factor);
+    setTransform((current) => {
+      const nextK = clampScale(current.k * factor);
       const centerX = size.width / 2;
       const centerY = size.height / 2;
-      const dataX = (centerX - t.x) / t.k;
-      const dataY = (centerY - t.y) / t.k;
+      const dataX = (centerX - current.x) / current.k;
+      const dataY = (centerY - current.y) / current.k;
       return { k: nextK, x: centerX - dataX * nextK, y: centerY - dataY * nextK };
     });
   }
@@ -209,10 +212,10 @@ export function GraphView() {
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
 
-    setTransform((t) => {
-      const nextK = clampScale(t.k * (1 - e.deltaY * 0.0012));
-      const dataX = (mouseX - t.x) / t.k;
-      const dataY = (mouseY - t.y) / t.k;
+    setTransform((current) => {
+      const nextK = clampScale(current.k * (1 - e.deltaY * 0.0012));
+      const dataX = (mouseX - current.x) / current.k;
+      const dataY = (mouseY - current.y) / current.k;
       return { k: nextK, x: mouseX - dataX * nextK, y: mouseY - dataY * nextK };
     });
   }
@@ -240,8 +243,8 @@ export function GraphView() {
 
   // ---- Node drag (reheats the simulation, pins the node to the pointer) ----
   function screenToData(clientX: number, clientY: number, rect: DOMRect): [number, number] {
-    const t = transformRef.current;
-    return [(clientX - rect.left - t.x) / t.k, (clientY - rect.top - t.y) / t.k];
+    const view = transformRef.current;
+    return [(clientX - rect.left - view.x) / view.k, (clientY - rect.top - view.y) / view.k];
   }
 
   function handleNodePointerDown(node: GraphNodeLayout, e: React.PointerEvent<SVGGElement>) {
@@ -288,8 +291,8 @@ export function GraphView() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search pages…"
-            aria-label="Search graph nodes"
+            placeholder={t("graph.searchPlaceholder")}
+            aria-label={t("graph.searchLabel")}
             className="placeholder:text-text-faint w-28 bg-transparent text-sm outline-none sm:w-40"
           />
         </div>
@@ -325,8 +328,8 @@ export function GraphView() {
         <button
           type="button"
           onClick={() => zoomBy(0.8)}
-          aria-label="Zoom out"
-          title="Zoom out"
+          aria-label={t("graph.zoomOut")}
+          title={t("graph.zoomOut")}
           className="text-muted-foreground hover:text-foreground flex size-7 items-center justify-center rounded"
         >
           <Minus className="size-3.5" />
@@ -334,8 +337,8 @@ export function GraphView() {
         <button
           type="button"
           onClick={() => setTransform({ x: 0, y: 0, k: 1 })}
-          aria-label="Reset view"
-          title="Reset view"
+          aria-label={t("graph.reset")}
+          title={t("graph.reset")}
           className="text-muted-foreground hover:text-foreground flex size-7 items-center justify-center rounded"
         >
           <RotateCcw className="size-3.5" />
@@ -343,8 +346,8 @@ export function GraphView() {
         <button
           type="button"
           onClick={() => zoomBy(1.25)}
-          aria-label="Zoom in"
-          title="Zoom in"
+          aria-label={t("graph.zoomIn")}
+          title={t("graph.zoomIn")}
           className="text-muted-foreground hover:text-foreground flex size-7 items-center justify-center rounded"
         >
           <Plus className="size-3.5" />
@@ -356,7 +359,7 @@ export function GraphView() {
           type="button"
           aria-pressed={viewMode === "graph"}
           onClick={() => setViewMode("graph")}
-          title="Graph view"
+          title={t("graph.viewGraph")}
           className={cn(
             "flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium",
             viewMode === "graph"
@@ -365,13 +368,13 @@ export function GraphView() {
           )}
         >
           <Network className="size-3.5" />
-          Graph
+          {t("nav.graph")}
         </button>
         <button
           type="button"
           aria-pressed={viewMode === "list"}
           onClick={() => setViewMode("list")}
-          title="List view — a keyboard and screen-reader friendly alternative"
+          title={t("graph.listTitle")}
           className={cn(
             "flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium",
             viewMode === "list"
@@ -380,15 +383,15 @@ export function GraphView() {
           )}
         >
           <List className="size-3.5" />
-          List
+          {t("graph.list")}
         </button>
       </div>
 
       {pageCount === 0 ? (
         <EmptyState
           icon={<Network className="size-5" />}
-          title="Nothing to graph yet"
-          description="Create a page first — every page becomes a node here."
+          title={t("graph.emptyTitle")}
+          description={t("graph.emptyDescription")}
         />
       ) : viewMode === "list" ? (
         <ConnectionsListView
@@ -400,11 +403,7 @@ export function GraphView() {
         />
       ) : (
         <>
-          <p className="sr-only">
-            An interactive, visually-arranged, physics-driven graph of {pageCount} pages — drag
-            a node to see its connections respond. For the same connections as a navigable list,
-            use the "List" button above the graph.
-          </p>
+          <p className="sr-only">{t("graph.summary", { count: pageCount })}</p>
           <svg
             width={size.width}
             height={size.height}
@@ -413,7 +412,7 @@ export function GraphView() {
             onPointerMove={handleSvgPointerMove}
             onPointerUp={handleSvgPointerUp}
             className="cursor-grab touch-none active:cursor-grabbing"
-            aria-label="Knowledge graph of pages and the links between them"
+            aria-label={t("graph.svgLabel")}
           >
             <defs>
               <marker

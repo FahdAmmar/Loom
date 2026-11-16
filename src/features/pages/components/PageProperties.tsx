@@ -2,17 +2,18 @@ import { useEffect, useState } from "react";
 import { Pencil, Plus, X } from "lucide-react";
 
 import * as propertiesApi from "@/api/pageProperties";
-import { getSelectOptions, parseOptionList } from "@/lib/properties";
+import { MultiSelectInput } from "@/features/pages/components/MultiSelectInput";
+import { RelationInput } from "@/features/pages/components/RelationInput";
+import { UrlInput } from "@/features/pages/components/UrlInput";
+import { useT } from "@/i18n/useT";
+import {
+  getSelectOptions,
+  hasChoices,
+  parseOptionList,
+  PROPERTY_TYPE_OPTIONS,
+} from "@/lib/properties";
 import { cn } from "@/lib/utils";
 import type { PageProperty, PagePropertyType } from "@/types/entities";
-
-const PROPERTY_TYPES: { value: PagePropertyType; label: string }[] = [
-  { value: "text", label: "Text" },
-  { value: "number", label: "Number" },
-  { value: "date", label: "Date" },
-  { value: "select", label: "Select" },
-  { value: "checkbox", label: "Checkbox" },
-];
 
 interface PropertyValueInputProps {
   property: PageProperty;
@@ -20,6 +21,7 @@ interface PropertyValueInputProps {
 }
 
 export function PropertyValueInput({ property, onChange }: PropertyValueInputProps) {
+  const t = useT();
   switch (property.type) {
     case "checkbox":
       return (
@@ -67,13 +69,19 @@ export function PropertyValueInput({ property, onChange }: PropertyValueInputPro
           ))}
         </select>
       );
+    case "multiSelect":
+      return <MultiSelectInput property={property} onChange={onChange} />;
+    case "url":
+      return <UrlInput property={property} onChange={onChange} />;
+    case "relation":
+      return <RelationInput property={property} onChange={onChange} />;
     default:
       return (
         <input
           type="text"
           value={typeof property.value === "string" ? property.value : ""}
           onChange={(e) => onChange(e.target.value || null)}
-          placeholder="Empty"
+          placeholder={t("properties.empty")}
           aria-label={property.key}
           className="text-foreground placeholder:text-text-faint w-full bg-transparent text-sm outline-none"
         />
@@ -82,6 +90,7 @@ export function PropertyValueInput({ property, onChange }: PropertyValueInputPro
 }
 
 export function PageProperties({ pageId }: { pageId: string }) {
+  const t = useT();
   const [properties, setProperties] = useState<PageProperty[]>([]);
   const [isAdding, setAdding] = useState(false);
   const [newKey, setNewKey] = useState("");
@@ -117,7 +126,7 @@ export function PageProperties({ pageId }: { pageId: string }) {
       pageId,
       trimmed,
       newType,
-      newType === "select" ? parseOptionList(newOptions) : undefined,
+      hasChoices(newType) ? parseOptionList(newOptions) : undefined,
     );
     setProperties((prev) => [...prev, property]);
     setNewKey("");
@@ -148,7 +157,7 @@ export function PageProperties({ pageId }: { pageId: string }) {
         className="text-text-faint hover:text-foreground mt-3 flex items-center gap-1.5 text-xs"
       >
         <Plus className="size-3.5" />
-        Add a property
+        {t("properties.add")}
       </button>
     );
   }
@@ -165,12 +174,12 @@ export function PageProperties({ pageId }: { pageId: string }) {
                 onChange={(v) => handleValueChange(property, v)}
               />
             </div>
-            {property.type === "select" && (
+            {hasChoices(property.type) && (
               <button
                 type="button"
                 onClick={() => startEditingOptions(property)}
-                aria-label={`Edit options for ${property.key}`}
-                title="Edit options"
+                aria-label={t("properties.editOptionsFor", { name: property.key })}
+                title={t("properties.editOptions")}
                 className="text-text-faint hover:text-foreground shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
               >
                 <Pencil className="size-3.5" />
@@ -179,7 +188,7 @@ export function PageProperties({ pageId }: { pageId: string }) {
             <button
               type="button"
               onClick={() => handleDelete(property.id)}
-              aria-label={`Remove property ${property.key}`}
+              aria-label={t("properties.remove", { name: property.key })}
               className="text-text-faint hover:text-destructive shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
             >
               <X className="size-3.5" />
@@ -194,8 +203,8 @@ export function PageProperties({ pageId }: { pageId: string }) {
                   if (e.key === "Enter") saveOptions(property);
                   if (e.key === "Escape") setEditingOptionsId(null);
                 }}
-                aria-label={`Options for ${property.key}, separated by commas`}
-                placeholder="Low, Medium, High"
+                aria-label={t("properties.optionsFor", { name: property.key })}
+                placeholder={t("properties.optionsExample")}
                 className="border-border min-w-0 flex-1 rounded border bg-transparent px-2 py-1 text-xs outline-none"
               />
               <button
@@ -203,14 +212,14 @@ export function PageProperties({ pageId }: { pageId: string }) {
                 onClick={() => saveOptions(property)}
                 className="text-primary text-xs font-medium"
               >
-                Save
+                {t("common.save")}
               </button>
               <button
                 type="button"
                 onClick={() => setEditingOptionsId(null)}
                 className="text-text-faint hover:text-foreground text-xs"
               >
-                Cancel
+                {t("common.cancel")}
               </button>
             </div>
           )}
@@ -223,7 +232,7 @@ export function PageProperties({ pageId }: { pageId: string }) {
             value={newKey}
             onChange={(e) => setNewKey(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleAdd()}
-            placeholder="Property name"
+            placeholder={t("properties.name")}
             className="border-border w-28 rounded border bg-transparent px-2 py-1 text-xs outline-none"
           />
           <select
@@ -231,19 +240,19 @@ export function PageProperties({ pageId }: { pageId: string }) {
             onChange={(e) => setNewType(e.target.value as PagePropertyType)}
             className="border-border rounded border bg-transparent px-1.5 py-1 text-xs"
           >
-            {PROPERTY_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
+            {PROPERTY_TYPE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {t(option.label)}
               </option>
             ))}
           </select>
-          {newType === "select" && (
+          {hasChoices(newType) && (
             <input
               value={newOptions}
               onChange={(e) => setNewOptions(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleAdd()}
-              aria-label="Options, separated by commas"
-              placeholder="Options: Low, Medium, High"
+              aria-label={t("properties.optionsLabel")}
+              placeholder={t("properties.optionsPlaceholder")}
               className="border-border w-52 rounded border bg-transparent px-2 py-1 text-xs outline-none"
             />
           )}
@@ -256,7 +265,7 @@ export function PageProperties({ pageId }: { pageId: string }) {
               newKey.trim() ? "text-primary" : "text-text-faint",
             )}
           >
-            Add
+            {t("common.add")}
           </button>
         </div>
       ) : (
@@ -266,7 +275,7 @@ export function PageProperties({ pageId }: { pageId: string }) {
           className="text-text-faint hover:text-foreground flex items-center gap-1.5 text-xs"
         >
           <Plus className="size-3.5" />
-          Add a property
+          {t("properties.add")}
         </button>
       )}
     </div>

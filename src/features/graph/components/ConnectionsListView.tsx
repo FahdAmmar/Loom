@@ -1,5 +1,7 @@
 import { Link as RouterLink } from "react-router";
 
+import { useT } from "@/i18n/useT";
+import { normalizeForSearch } from "@/lib/normalizeText";
 import type { Link, Page } from "@/types/entities";
 
 const WORKSPACE_ID = "default";
@@ -26,17 +28,18 @@ export function ConnectionsListView({
   activeTagId,
   tagIdsByPage,
 }: ConnectionsListViewProps) {
-  const normalizedQuery = query.trim().toLowerCase();
+  const t = useT();
+  const normalizedQuery = normalizeForSearch(query.trim());
 
   const pages = Object.values(pagesById)
-    .filter((page) => !normalizedQuery || page.title.toLowerCase().includes(normalizedQuery))
+    .filter(
+      (page) => !normalizedQuery || normalizeForSearch(page.title).includes(normalizedQuery),
+    )
     .filter((page) => !activeTagId || tagIdsByPage.get(page.id)?.has(activeTagId))
     .sort((a, b) => a.title.localeCompare(b.title));
 
   if (pages.length === 0) {
-    return (
-      <p className="text-muted-foreground p-6 text-sm">No pages match the current filter.</p>
-    );
+    return <p className="text-muted-foreground p-6 text-sm">{t("graph.noMatches")}</p>;
   }
 
   return (
@@ -58,23 +61,25 @@ export function ConnectionsListView({
                   className="hover:underline"
                 >
                   {page.icon ? `${page.icon} ` : ""}
-                  {page.title || "Untitled"}
+                  {page.title || t("common.untitled")}
                 </RouterLink>
               </h3>
               {outgoing.length === 0 ? (
-                <p className="text-text-faint mt-1 text-sm">No outgoing links.</p>
+                <p className="text-text-faint mt-1 text-sm">{t("graph.noOutgoing")}</p>
               ) : (
                 <ul className="mt-1 flex flex-col gap-0.5 ps-4 text-sm">
                   {outgoing.map((target) => (
                     <li key={target.id} className="text-muted-foreground">
-                      →{" "}
+                      <span aria-hidden="true" className="inline-block rtl:-scale-x-100">
+                        →
+                      </span>{" "}
                       <RouterLink
                         viewTransition
                         to={`/w/${WORKSPACE_ID}/p/${target.id}`}
                         className="hover:text-foreground hover:underline"
                       >
                         {target.icon ? `${target.icon} ` : ""}
-                        {target.title || "Untitled"}
+                        {target.title || t("common.untitled")}
                       </RouterLink>
                     </li>
                   ))}

@@ -13,7 +13,8 @@ interface ShortcutGroup {
 }
 
 // Every entry here was checked against the actual code, not assumed:
-// global ones against useGlobalShortcuts.ts, block navigation against
+// global ones against useGlobalShortcuts.ts, tab ones against useTabShortcuts.ts and TabBar.tsx,
+// block navigation against
 // useBlockEditingHandlers.ts, and formatting marks against the installed
 // @tiptap/extension-* packages' own addKeyboardShortcuts() — Loom doesn't
 // define those, Tiptap's defaults do.
@@ -24,6 +25,18 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ["⌘", "K"], description: "shortcuts.search" },
       { keys: ["⌘", "N"], description: "shortcuts.newPage" },
       { keys: ["⌘", "⇧", "F"], description: "shortcuts.focus" },
+      { keys: ["⌘", "F"], description: "shortcuts.find" },
+      { keys: ["⌘", "G"], description: "shortcuts.findNext" },
+      { keys: ["⌘", "⇧", "G"], description: "shortcuts.findPrevious" },
+    ],
+  },
+  {
+    title: "shortcuts.tabs",
+    shortcuts: [
+      { keys: ["Alt", "1–9"], description: "shortcuts.goToTab" },
+      { keys: ["Delete"], description: "shortcuts.closeTab" },
+      { keys: ["Alt", "⇧", "←", "→"], description: "shortcuts.moveTab" },
+      { keys: ["⌘", "Click"], description: "shortcuts.openInTab" },
     ],
   },
   {

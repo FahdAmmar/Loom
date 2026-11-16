@@ -40,5 +40,34 @@ reordering only, not the pointer-position-based nesting zone above; see
 the `editor` feature README for why that specific split exists and the
 bug that surfaced while adding it.
 
+**Implemented: the Home screen** (`/w/default`, `WorkspaceHome`). It replaces
+the old "pick a page" screen. A single `h1` ("Home") with the long date in the
+interface language, then:
+
+- **Today** — one button that opens today's daily note, creating it when it
+  does not exist yet (`getOrCreateTodayNote`; the page store is synced by hand,
+  as `DailyNotesList` does). A failure shows a toast and re-enables the button.
+- **Needs attention** (`HomeTasks`) — up to 5 open tasks that are overdue or due
+  today, most urgent first (`pickAttentionTasks` in `lib/home.ts`, which reuses
+  `bucketTask` and `compareTasks`). It has its own loading skeleton and error
+  line, so a failed task load does not take the rest of the screen with it, and
+  it is left out entirely when nothing needs attention.
+- **Recent** and **Favorites** (`HomePageCard`) — up to 6 pages each, as links
+  (modified clicks open a tab, like every page link). Trashed pages are skipped.
+  "Edited 3 hours ago" comes from `formatRelativeTime` (`Intl.RelativeTimeFormat`,
+  so it is in Arabic too). Empty sections are not drawn.
+- **New page** and **Open graph** buttons. A workspace with no pages still shows
+  the first-run screen ("Create your first page"), not the dashboard.
+
+Nothing new is stored: every list is derived from `pagesById`, `recentPageIds` and
+the tasks API on each render. The tab label, the browser title and the breadcrumb
+root now say "Home" instead of "Workspace" (the sidebar's page-tree heading is
+still "Workspace", which is what that list is).
+
+**Still ahead (Home):** a "This week" strip, a way to hide or reorder sections,
+and task completion from the card (open the page to tick a task for now). Checked
+in Chromium (axe clean in light, dark and Arabic, 390 px wide without sideways
+scroll); not tried in Firefox or Safari or with a screen reader.
+
 **Still ahead:** a workspace switcher UI (single default workspace for
 now).

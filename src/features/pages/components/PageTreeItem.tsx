@@ -4,10 +4,12 @@ import { ChevronRight, FileText, GripVertical, Plus } from "lucide-react";
 import { NavLink, useNavigate } from "react-router";
 
 import { PageActionsMenu } from "@/features/pages/components/PageActionsMenu";
+import { tabLinkProps } from "@/hooks/tabLinkProps";
 import { cn } from "@/lib/utils";
 import { usePageStore } from "@/stores/usePageStore";
 import { useSidebarStore } from "@/stores/useSidebarStore";
 import type { Page } from "@/types/entities";
+import { useT } from "@/i18n/useT";
 
 const WORKSPACE_ID = "default";
 
@@ -19,6 +21,7 @@ interface PageTreeItemProps {
 }
 
 export function PageTreeItem({ page, depth, hasChildren, onNavigate }: PageTreeItemProps) {
+  const t = useT();
   const navigate = useNavigate();
   const createPage = usePageStore((s) => s.createPage);
 
@@ -29,6 +32,7 @@ export function PageTreeItem({ page, depth, hasChildren, onNavigate }: PageTreeI
     id: page.id,
   });
   const style = { transform: CSS.Transform.toString(transform), transition };
+  const pagePath = `/w/${WORKSPACE_ID}/p/${page.id}`;
 
   async function handleAddSubpage() {
     const child = await createPage(WORKSPACE_ID, page.id);
@@ -50,7 +54,7 @@ export function PageTreeItem({ page, depth, hasChildren, onNavigate }: PageTreeI
         type="button"
         {...attributes}
         {...listeners}
-        aria-label={`Drag ${page.title}`}
+        aria-label={t("tree.drag", { title: page.title })}
         className="text-text-faint hover:text-foreground flex size-5 shrink-0 cursor-grab touch-none items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 active:cursor-grabbing"
         style={{ marginInlineStart: depth * 12 }}
       >
@@ -64,7 +68,7 @@ export function PageTreeItem({ page, depth, hasChildren, onNavigate }: PageTreeI
           "text-muted-foreground flex size-6 shrink-0 items-center justify-center",
           !hasChildren && "invisible",
         )}
-        aria-label={isCollapsed ? "Expand" : "Collapse"}
+        aria-label={isCollapsed ? t("common.expand") : t("common.collapse")}
         aria-expanded={!isCollapsed}
       >
         <ChevronRight
@@ -76,8 +80,8 @@ export function PageTreeItem({ page, depth, hasChildren, onNavigate }: PageTreeI
       </button>
 
       <NavLink
-        to={`/w/${WORKSPACE_ID}/p/${page.id}`}
-        onClick={onNavigate}
+        to={pagePath}
+        {...tabLinkProps(pagePath, onNavigate)}
         viewTransition
         className={({ isActive }) =>
           cn(
@@ -93,15 +97,17 @@ export function PageTreeItem({ page, depth, hasChildren, onNavigate }: PageTreeI
         ) : (
           <FileText className="size-3.5 shrink-0" />
         )}
-        <span className="truncate">{page.title}</span>
+        <span dir="auto" className="truncate">
+          {page.title}
+        </span>
       </NavLink>
 
       <button
         type="button"
         onClick={handleAddSubpage}
         className="text-muted-foreground hover:bg-secondary flex size-6 shrink-0 items-center justify-center rounded opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-        aria-label={`Add a page inside ${page.title}`}
-        title="Add subpage"
+        aria-label={t("tree.addInside", { title: page.title })}
+        title={t("page.addSubpage")}
       >
         <Plus className="size-3.5" />
       </button>

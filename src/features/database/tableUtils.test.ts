@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  AGGREGATE_KINDS,
+  aggregate,
+  aggregatesForType,
+  columnValues,
   comparePropertyValues,
   deriveTableColumns,
+  effectiveAggregate,
   filterPages,
+  formatAggregate,
   groupPagesByColumn,
   operatorNeedsValue,
   operatorsForType,
@@ -257,5 +263,301 @@ describe("groupPagesByColumn", () => {
       numeric,
     );
     expect(groups.map((g) => g.value)).toEqual([2, 10]);
+  });
+});
+
+describe("aggregate", () => {
+  it("counts the cells that hold something, and the ones that do not", () => {
+    const values = ["a", "", null, "b", 0, false];
+    expect(aggregate(values, "count")).toBe(4);
+    expect(aggregate(values, "empty")).toBe(2);
+  });
+
+  it("handles no rows at all", () => {
+    expect(aggregate([], "count")).toBe(0);
+    expect(aggregate([], "empty")).toBe(0);
+    expect(aggregate([], "sum")).toBe(0);
+    expect(aggregate([], "average")).toBeNull();
+    expect(aggregate([], "min")).toBeNull();
+    expect(aggregate([], "max")).toBeNull();
+    expect(aggregate([], "percentChecked")).toBeNull();
+  });
+
+  it("sums, averages and finds the extremes of the numbers, ignoring everything else", () => {
+    const values = [4, null, 10, "n/a", Number.NaN, 1, true];
+    expect(aggregate(values, "sum")).toBe(15);
+    expect(aggregate(values, "average")).toBe(5);
+    expect(aggregate(values, "min")).toBe(1);
+    expect(aggregate(values, "max")).toBe(10);
+  });
+
+  it("works with a single value", () => {
+    expect(aggregate([7], "sum")).toBe(7);
+    expect(aggregate([7], "average")).toBe(7);
+    expect(aggregate([7], "min")).toBe(7);
+    expect(aggregate([7], "max")).toBe(7);
+  });
+
+  it("handles negative numbers and zero", () => {
+    expect(aggregate([-3, 0, 3], "min")).toBe(-3);
+    expect(aggregate([-3, 0, 3], "sum")).toBe(0);
+  });
+
+  it("gives null for number summaries when no cell holds a number", () => {
+    expect(aggregate([null, "x", ""], "average")).toBeNull();
+    expect(aggregate([null, "x", ""], "max")).toBeNull();
+    expect(aggregate([null, "x", ""], "sum")).toBe(0);
+  });
+
+  it("takes the share of checked rows, counting a row with no value as unchecked", () => {
+    expect(aggregate([true, false, null, true], "percentChecked")).toBe(0.5);
+    expect(aggregate([false, false], "percentChecked")).toBe(0);
+    expect(aggregate([true], "percentChecked")).toBe(1);
+  });
+
+  it("gives null for no summary", () => {
+    expect(aggregate([1, 2], "none")).toBeNull();
+  });
+});
+
+describe("aggregatesForType and effectiveAggregate", () => {
+  it("offers every column the choice of no summary first", () => {
+    for (const type of [
+      "text",
+      "number",
+      "date",
+      "select",
+      "multiSelect",
+      "url",
+      "checkbox",
+    ] as const) {
+      expect(aggregatesForType(type)[0]).toBe("none");
+    }
+  });
+
+  it("offers only the kinds that mean something for the type", () => {
+    expect(aggregatesForType("number")).toEqual(
+      expect.arrayContaining(["sum", "average", "min", "max"]),
+    );
+    expect(aggregatesForType("text")).toEqual(["none", "count", "empty"]);
+    expect(aggregatesForType("checkbox")).toEqual(["none", "percentChecked"]);
+  });
+
+  it("lists every kind for some type", () => {
+    const offered = new Set(
+      (["text", "number", "date", "select", "multiSelect", "url", "checkbox"] as const).flatMap(
+        aggregatesForType,
+      ),
+    );
+    expect([...offered].sort()).toEqual([...AGGREGATE_KINDS].sort());
+  });
+
+  it("ignores a stored choice that does not fit the column's type", () => {
+    expect(effectiveAggregate("sum", "number")).toBe("sum");
+    expect(effectiveAggregate("sum", "text")).toBe("none");
+    expect(effectiveAggregate("percentChecked", "number")).toBe("none");
+    expect(effectiveAggregate(undefined, "number")).toBe("none");
+  });
+});
+
+describe("columnValues", () => {
+  const pages = [makePage({ id: "a" }), makePage({ id: "b" }), makePage({ id: "c" })];
+
+  it("gives one value per page, null where the page has no such property", () => {
+    const properties = [
+      makeProperty({ pageId: "a", key: "Cost", type: "number", value: 5 }),
+      makeProperty({ pageId: "c", key: "Cost", type: "number", value: 7 }),
+      makeProperty({ pageId: "b", key: "Other", value: "x" }),
+    ];
+    expect(columnValues(pages, properties, "Cost")).toEqual([5, null, 7]);
+  });
+
+  it("follows the order and the subset of the pages it is given (filters and sort)", () => {
+    const properties = [
+      makeProperty({ pageId: "a", key: "Cost", type: "number", value: 5 }),
+      makeProperty({ pageId: "c", key: "Cost", type: "number", value: 7 }),
+    ];
+    expect(columnValues([pages[2], pages[0]], properties, "Cost")).toEqual([7, 5]);
+  });
+});
+
+describe("formatAggregate", () => {
+  it("shows a dash when there is nothing to show", () => {
+    expect(formatAggregate("average", null, "en")).toBe("—");
+  });
+
+  it("rounds to two decimals and groups thousands", () => {
+    expect(formatAggregate("sum", 1234.5678, "en")).toBe("1,234.57");
+    expect(formatAggregate("sum", 0.1 + 0.2, "en")).toBe("0.3");
+  });
+
+  it("writes a percentage without decimals", () => {
+    expect(formatAggregate("percentChecked", 2 / 3, "en")).toBe("67%");
+  });
+
+  it("keeps Latin digits in Arabic, like the rest of the app", () => {
+    expect(formatAggregate("sum", 1234, "ar")).toMatch(/^1.234$/);
+    expect(formatAggregate("percentChecked", 0.5, "ar")).toMatch(/50/);
+  });
+});
+
+describe("multi-select and URL columns", () => {
+  const a = makePage({ id: "a", title: "A" });
+  const b = makePage({ id: "b", title: "B" });
+  const c = makePage({ id: "c", title: "C" });
+  const d = makePage({ id: "d", title: "D" });
+  const tagColumn: DerivedColumn = { key: "Tags", type: "multiSelect" };
+  const tag = (pageId: string, value: PageProperty["value"]): PageProperty =>
+    makeProperty({ id: `tag-${pageId}`, pageId, key: "Tags", type: "multiSelect", value });
+  const link = (pageId: string, value: PageProperty["value"]): PageProperty =>
+    makeProperty({ id: `link-${pageId}`, pageId, key: "Source", type: "url", value });
+  const ids = (result: Page[]) => result.map((page) => page.id);
+  const filter = (key: string, operator: TableFilter["operator"], value = ""): TableFilter => ({
+    id: `${key}-${operator}`,
+    key,
+    operator,
+    value,
+  });
+
+  it("offers contains and the empty checks, and no more", () => {
+    expect(operatorsForType("multiSelect")).toEqual(["contains", "isEmpty", "isNotEmpty"]);
+    expect(operatorsForType("url")).toEqual(["contains", "isEmpty", "isNotEmpty"]);
+  });
+
+  it("sorts a multi-select by its first choice, with no choice last in both directions", () => {
+    const properties = [tag("a", ["Zeta", "Alpha"]), tag("b", ["Beta"]), tag("c", null)];
+    expect(ids(sortPagesByColumn([a, b, c], properties, tagColumn, "asc"))).toEqual([
+      "b",
+      "a",
+      "c",
+    ]);
+    expect(ids(sortPagesByColumn([a, b, c], properties, tagColumn, "desc"))).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+  });
+
+  it("treats an empty list like no value when sorting and grouping", () => {
+    const properties = [tag("a", ["x"]), tag("b", [])];
+    expect(ids(sortPagesByColumn([b, a], properties, tagColumn, "asc"))).toEqual(["a", "b"]);
+    const groups = groupPagesByColumn([a, b], properties, tagColumn);
+    expect(groups.map((group) => group.value)).toEqual(["x", null]);
+  });
+
+  it("groups a multi-select by its first choice", () => {
+    const groups = groupPagesByColumn(
+      [a, b, c, d],
+      [tag("a", ["Work", "Home"]), tag("b", ["Home"]), tag("c", ["Work"])],
+      tagColumn,
+    );
+    expect(groups.map((group) => group.value)).toEqual(["Home", "Work", null]);
+    expect(groups[1]?.pages.map((page) => page.id)).toEqual(["a", "c"]);
+  });
+
+  it("filters a multi-select when any one choice contains the text", () => {
+    const properties = [tag("a", ["Work", "Urgent"]), tag("b", ["Home"]), tag("c", null)];
+    const columns = deriveTableColumns(properties);
+    expect(
+      ids(filterPages([a, b, c], properties, columns, [filter("Tags", "contains", "urg")])),
+    ).toEqual(["a"]);
+    expect(
+      ids(filterPages([a, b, c], properties, columns, [filter("Tags", "isEmpty")])),
+    ).toEqual(["c"]);
+    expect(
+      ids(filterPages([a, b, c], properties, columns, [filter("Tags", "isNotEmpty")])),
+    ).toEqual(["a", "b"]);
+  });
+
+  it("treats an empty list as empty for the empty filters", () => {
+    const properties = [tag("a", []), tag("b", ["x"])];
+    const columns = deriveTableColumns(properties);
+    expect(ids(filterPages([a, b], properties, columns, [filter("Tags", "isEmpty")]))).toEqual([
+      "a",
+    ]);
+  });
+
+  it("filters a URL by the text it contains", () => {
+    const properties = [link("a", "https://example.com/docs"), link("b", "https://other.org")];
+    const columns = deriveTableColumns(properties);
+    expect(
+      ids(filterPages([a, b], properties, columns, [filter("Source", "contains", "EXAMPLE")])),
+    ).toEqual(["a"]);
+  });
+
+  it("counts filled and empty cells in the footer summaries", () => {
+    expect(aggregate([["x"], ["y", "z"], null, []], "count")).toBe(2);
+    expect(aggregate([["x"], null, []], "empty")).toBe(2);
+    expect(aggregate(["https://a.com", null, ""], "count")).toBe(1);
+  });
+
+  it("compares lists by their first choice", () => {
+    expect(comparePropertyValues(["a", "z"], ["b"])).toBeLessThan(0);
+    expect(comparePropertyValues([], ["b"])).toBeGreaterThan(0);
+    expect(comparePropertyValues([], null)).toBe(0);
+  });
+});
+
+describe("relation columns", () => {
+  const a = makePage({ id: "a", title: "A" });
+  const b = makePage({ id: "b", title: "B" });
+  const c = makePage({ id: "c", title: "C" });
+  const column: DerivedColumn = { key: "Project", type: "relation" };
+  const project = (pageId: string, value: PageProperty["value"]): PageProperty =>
+    makeProperty({ id: `project-${pageId}`, pageId, key: "Project", type: "relation", value });
+  const filter = (operator: TableFilter["operator"], value = ""): TableFilter => ({
+    id: `project-${operator}`,
+    key: "Project",
+    operator,
+    value,
+  });
+  const ids = (result: Page[]) => result.map((page) => page.id);
+
+  it("offers contains and the empty checks, and summaries of none, count and empty", () => {
+    expect(operatorsForType("relation")).toEqual(["contains", "isEmpty", "isNotEmpty"]);
+    expect(aggregatesForType("relation")).toEqual(["none", "count", "empty"]);
+  });
+
+  it("filters by one page id: a row matches when that page is one of its pages", () => {
+    const properties = [project("a", ["p1", "p2"]), project("b", ["p2"]), project("c", null)];
+    const pages = [a, b, c];
+    expect(ids(filterPages(pages, properties, [column], [filter("contains", "p1")]))).toEqual([
+      "a",
+    ]);
+    expect(ids(filterPages(pages, properties, [column], [filter("contains", "p2")]))).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+
+  it("matches the id exactly, not as part of another id or in another letter case", () => {
+    const properties = [project("a", ["page-12"])];
+    expect(filterPages([a], properties, [column], [filter("contains", "page-1")])).toEqual([]);
+    expect(filterPages([a], properties, [column], [filter("contains", "PAGE-12")])).toEqual([]);
+    expect(filterPages([a], properties, [column], [filter("contains", "page-12")])).toEqual([
+      a,
+    ]);
+  });
+
+  it("separates rows with and without pages", () => {
+    const properties = [project("a", ["p1"]), project("b", null)];
+    const pages = [a, b, c];
+    expect(ids(filterPages(pages, properties, [column], [filter("isEmpty")]))).toEqual([
+      "b",
+      "c",
+    ]);
+    expect(ids(filterPages(pages, properties, [column], [filter("isNotEmpty")]))).toEqual([
+      "a",
+    ]);
+  });
+
+  it("counts a row with at least one page as filled in a summary", () => {
+    const values = columnValues(
+      [a, b, c],
+      [project("a", ["p1"]), project("b", null)],
+      "Project",
+    );
+    expect(aggregate(values, "count")).toBe(1);
+    expect(aggregate(values, "empty")).toBe(2);
   });
 });

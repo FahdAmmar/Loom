@@ -1,5 +1,7 @@
-import { idbGet, idbSet } from "@/api/idbStorage";
+import { idbCommitIfRevision, idbGetMany } from "@/api/idbStorage";
+import { tabSync } from "@/api/tabSync";
 import { extractPageLinkIdsFromHtml } from "@/lib/blocks";
+import { pruneRelationValues } from "@/lib/relations";
 import type {
   Block,
   Link,
@@ -15,6 +17,9 @@ import type {
 
 /** Key inside the IndexedDB "kv" store that the whole database is persisted under. */
 const IDB_KEY = "loom-db-v1";
+/** The revision of what is stored under `IDB_KEY`; every commit bumps it. Two tabs
+ * that both started from the same revision cannot both commit (see `tabSync.ts`). */
+const REV_KEY = "loom-db-rev";
 /** Where the database lived before the IndexedDB migration — read once, at startup, to migrate existing users forward. */
 const LEGACY_LOCALSTORAGE_KEY = "loom-mock-db-v5";
 const DEFAULT_WORKSPACE_ID = "default";
@@ -919,19 +924,73 @@ function normalizeDb(parsed: Partial<MockDb>): MockDb {
 // background afterward.
 let cachedDb: MockDb | null = null;
 
+/** Bumped every time the cache is replaced, i.e. on every write, reset and
+ * hydration. Lets a consumer holding data derived from the db (the search
+ * index) tell whether it is still current without comparing the data. */
+let revision = 0;
+
+function setCache(db: MockDb): MockDb {
+  cachedDb = db;
+  revision += 1;
+  return db;
+}
+
+/** Writes the whole database, but only if storage is still at the revision this tab's
+ * data is based on. `false` means another tab committed first and nothing was written. */
+async function commit(db: MockDb, expectedRevision = tabSync.revision()): Promise<boolean> {
+  const result = await idbCommitIfRevision(REV_KEY, expectedRevision, { [IDB_KEY]: db });
+  if (result.ok) tabSync.committed(result.current);
+  return result.ok;
+}
+
+/** False until `initDb` has loaded what is stored. Before that — or when it failed —
+ * memory holds no reliable copy of the stored data, so writing it out could replace
+ * somebody's real workspace with the demo seed. */
+let canPersist = false;
+
 // Persists writes strictly in the order they happened. Without this, two
 // writes fired close together could race and let the older one "win" on
 // disk even though the newer one already won in memory.
 let persistQueue: Promise<void> = Promise.resolve();
 
-function schedulePersist(db: MockDb): void {
+/** Whether the last attempt to save to this device failed (storage full, blocked, or
+ * otherwise unwritable). The edit itself is still applied in memory. */
+let persistFailed = false;
+const persistListeners = new Set<(failed: boolean) => void>();
+
+function setPersistFailed(failed: boolean): void {
+  if (persistFailed === failed) return;
+  persistFailed = failed;
+  for (const listener of persistListeners) listener(failed);
+}
+
+/** True while a save is waiting in the queue and has not started yet. */
+let saveQueued = false;
+
+/**
+ * Saves the database after the current batch of writes. The whole database is written on every
+ * save, so a burst of edits (typing, a bulk action) would otherwise store the same data many
+ * times over. One queued save is enough: it reads the newest data when it runs, and a write that
+ * arrives while a save is running queues exactly one more.
+ */
+function schedulePersist(): void {
   if (typeof indexedDB === "undefined") return; // e.g. some private-browsing modes — degrade to in-memory-only for this session
+  if (saveQueued) return;
+  saveQueued = true;
   persistQueue = persistQueue
-    .then(() => idbSet(IDB_KEY, db))
-    .catch(() => {
-      // A failed persist shouldn't crash the app — the in-memory copy (already
-      // applied by writeDb before this queue runs) is still correct for the
-      // rest of the session; only durability across a reload is at risk.
+    .then(async () => {
+      saveQueued = false;
+      // Another tab has saved since this one loaded: writing now would discard its
+      // changes. The in-memory edit stays; the UI offers to reload or to keep it.
+      if (!canPersist || tabSync.isStale()) return;
+      if (await commit(readDb())) setPersistFailed(false);
+      else tabSync.markStale();
+    })
+    .catch((err: unknown) => {
+      // The in-memory copy (already applied by writeDb) is still right for this session,
+      // so the app keeps running — but the user is told, because a reload would lose it.
+      if (!persistFailed) console.error("Loom: could not save to this device.", err);
+      setPersistFailed(true);
     });
 }
 
@@ -940,17 +999,20 @@ function readDb(): MockDb {
   // which never calls it): seed in memory so the app has *something* to
   // read immediately. initDb() overwrites this with real persisted data,
   // if any exists, before the app renders.
-  if (!cachedDb) cachedDb = seedDb();
-  return cachedDb;
+  return cachedDb ?? setCache(seedDb());
 }
 
 function writeDb(db: MockDb): void {
-  cachedDb = db;
-  schedulePersist(db);
+  setCache(db);
+  schedulePersist();
 }
 
-/** Simulated network latency so loading states are exercised honestly. */
+/**
+ * Simulated network latency so loading states are exercised honestly while developing.
+ * A production build has no server to wait for, so it answers immediately.
+ */
 export function networkDelay(ms = 220): Promise<void> {
+  if (!import.meta.env.DEV) return Promise.resolve();
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
@@ -990,7 +1052,79 @@ function purgeExpiredTrash(db: MockDb): boolean {
   for (const property of Object.values(db.pageProperties)) {
     if (expiredIds.has(property.pageId)) delete db.pageProperties[property.id];
   }
+  pruneRelationValues(db.pageProperties, expiredIds);
   return true;
+}
+
+/** How often startup, or "keep this tab's version", reads storage again when another
+ * tab commits in the middle of it. */
+const COMMIT_ATTEMPTS = 3;
+
+/** Runs `attempt` until it reports success, at most `attempts` times, one after the other. */
+async function retry(attempts: number, attempt: () => Promise<boolean>): Promise<boolean> {
+  if (attempts <= 0) return false;
+  return (await attempt()) || retry(attempts - 1, attempt);
+}
+
+/** One pass of startup. `false` means another tab committed while this one was
+ * initialising (two tabs opened together on a fresh browser, say): read again. */
+async function hydrate(): Promise<boolean> {
+  const [stored, storedRevision] = await idbGetMany<Partial<MockDb> | number>([
+    IDB_KEY,
+    REV_KEY,
+  ]);
+  tabSync.start(typeof storedRevision === "number" ? storedRevision : 0);
+
+  // The data goes into memory before it is committed: if another tab wins the commit,
+  // the next attempt replaces it, and after the last attempt it is still real data
+  // (never the demo seed standing in for somebody's workspace).
+  if (stored && typeof stored === "object") {
+    const db = normalizeDb(stored);
+    // Persist the sweep immediately: otherwise a page sitting in the trash
+    // past its window would be re-examined on every single startup.
+    const swept = purgeExpiredTrash(db);
+    setCache(db);
+    return !swept || (await commit(db));
+  }
+
+  // Nothing in IndexedDB yet — check for data from before this migration.
+  const legacyRaw = localStorage.getItem(LEGACY_LOCALSTORAGE_KEY);
+  if (legacyRaw) {
+    const migrated = normalizeDb(JSON.parse(legacyRaw) as Partial<MockDb>);
+    purgeExpiredTrash(migrated);
+    setCache(migrated);
+    if (!(await commit(migrated))) return false;
+    localStorage.removeItem(LEGACY_LOCALSTORAGE_KEY);
+    return true;
+  }
+
+  // First run ever: seed demo content and persist it.
+  return commit(setCache(seedDb()));
+}
+
+/** Asks the browser not to evict this origin's data under storage pressure. Best effort:
+ * the answer is ignored, and a browser without the API (or one that refuses) changes
+ * nothing about how the app starts. */
+async function requestDurableStorage(): Promise<void> {
+  try {
+    const storage = navigator.storage;
+    if (!storage?.persist || (await storage.persisted?.())) return;
+    await storage.persist();
+  } catch {
+    // Not supported, or refused: the data is simply not marked as durable.
+  }
+}
+
+/** "Keep this tab's version": overwrites what the other tab saved with this tab's data.
+ * If another tab keeps committing, this tab stays stale and the banner stays up. */
+async function keepThisTabsVersion(): Promise<void> {
+  const kept = await retry(COMMIT_ATTEMPTS, async () => {
+    const [stored] = await idbGetMany<number>([REV_KEY]);
+    return commit(readDb(), typeof stored === "number" ? stored : 0);
+  });
+  if (!kept) return;
+  canPersist = true;
+  tabSync.resume(tabSync.revision());
 }
 
 /**
@@ -1000,43 +1134,43 @@ function purgeExpiredTrash(db: MockDb): boolean {
  */
 export async function initDb(): Promise<void> {
   if (typeof indexedDB === "undefined") {
-    cachedDb ??= seedDb();
+    if (!cachedDb) setCache(seedDb());
     return;
   }
+  void requestDurableStorage();
   try {
-    const stored = await idbGet<Partial<MockDb>>(IDB_KEY);
-    if (stored) {
-      const db = normalizeDb(stored);
-      // Persist the sweep immediately: otherwise a page sitting in the trash
-      // past its window would be re-examined on every single startup.
-      if (purgeExpiredTrash(db)) await idbSet(IDB_KEY, db);
-      cachedDb = db;
+    tabSync.setKeepHandler(keepThisTabsVersion);
+    if (await retry(COMMIT_ATTEMPTS, hydrate)) {
+      canPersist = true;
       return;
     }
-
-    // Nothing in IndexedDB yet — check for data from before this migration.
-    const legacyRaw = localStorage.getItem(LEGACY_LOCALSTORAGE_KEY);
-    if (legacyRaw) {
-      const migrated = normalizeDb(JSON.parse(legacyRaw) as Partial<MockDb>);
-      purgeExpiredTrash(migrated);
-      cachedDb = migrated;
-      await idbSet(IDB_KEY, migrated);
-      localStorage.removeItem(LEGACY_LOCALSTORAGE_KEY);
-      return;
-    }
-
-    // First run ever: seed demo content and persist it.
-    cachedDb = seedDb();
-    await idbSet(IDB_KEY, cachedDb);
+    // Still racing another tab: carry on with what is in memory, but do not write over it.
+    if (!cachedDb) setCache(seedDb());
+    tabSync.markStale();
   } catch (err) {
     console.error("Loom: failed to initialize IndexedDB, continuing in-memory only.", err);
-    cachedDb ??= seedDb();
+    if (!cachedDb) setCache(seedDb());
   }
 }
 
 export const mockDb = {
   read: readDb,
   write: writeDb,
+  /** Changes whenever the stored data is replaced; see `revision` above. */
+  revision: () => revision,
+  /** Resolves once every write made so far has been handled by the persistence
+   * queue — saved, or skipped because this tab is stale. */
+  whenPersisted: (): Promise<void> => persistQueue,
+  /** True while the latest attempt to save to this device has failed. */
+  persistFailed: (): boolean => persistFailed,
+  /** Calls `listener` with the new state whenever saving starts or stops failing.
+   * Returns the function that unsubscribes. */
+  onPersistError: (listener: (failed: boolean) => void): (() => void) => {
+    persistListeners.add(listener);
+    return () => persistListeners.delete(listener);
+  },
+  /** Tries again to save the current data, without needing another edit. */
+  retryPersist: (): void => schedulePersist(),
   /** Overwrites everything with a fresh copy of the built-in demo content —
    * an easy way back to a known-good state (e.g. after testing import with
    * an unusual file) without needing to clear browser storage by hand. */
@@ -1044,6 +1178,9 @@ export const mockDb = {
   /** Test-only: resets the in-memory cache to a fresh seed, bypassing
    * IndexedDB entirely, so each test starts from a known, isolated state. */
   resetForTests: () => {
-    cachedDb = seedDb();
+    canPersist = false;
+    // Subscribers stay, as with `tabSync`: the editor store's lives as long as the app.
+    persistFailed = false;
+    setCache(seedDb());
   },
 };

@@ -5,11 +5,12 @@ import {
   ArrowUp,
   CheckSquare,
   GripVertical,
+  Link2,
   MoreHorizontal,
   Plus,
   Trash2,
 } from "lucide-react";
-import { memo, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 
 import {
   DropdownMenu,
@@ -26,9 +27,11 @@ import { EmbedBlockView } from "@/features/editor/components/EmbedBlockView";
 import { FileBlockView } from "@/features/editor/components/FileBlockView";
 import { ImageBlockView } from "@/features/editor/components/ImageBlockView";
 import { MathBlockView } from "@/features/editor/components/MathBlockView";
+import { PageEmbedBlockView } from "@/features/editor/components/PageEmbedBlockView";
 import { SlashMenu } from "@/features/editor/components/SlashMenu";
 import { TableBlockView } from "@/features/editor/components/TableBlockView";
 import { TextBlockView } from "@/features/editor/components/TextBlockView";
+import { TocBlockView } from "@/features/editor/components/TocBlockView";
 import { ToggleBlockView } from "@/features/editor/components/ToggleBlockView";
 import { BlockList } from "@/features/editor/components/BlockList";
 import { useBlockEditingHandlers } from "@/features/editor/useBlockEditingHandlers";
@@ -36,9 +39,13 @@ import { SELECTED_BLOCK_CLASS, useBlockSelectable } from "@/features/editor/useB
 import { useEditorFocus } from "@/features/editor/useEditorFocus";
 import { useToast } from "@/hooks/useToast";
 import { useT } from "@/i18n/useT";
+import { blockLinkLabel } from "@/lib/blocks";
+import { blockLinkHtml, blockLinkText } from "@/lib/blockLink";
+import { copyRichText } from "@/lib/clipboard";
 import { readTableContent } from "@/lib/table";
 import { useBlockSelectionStore } from "@/stores/useBlockSelectionStore";
 import { useEditorStore } from "@/stores/useEditorStore";
+import { usePageStore } from "@/stores/usePageStore";
 import type { Block, BoardColumn } from "@/types/entities";
 
 interface BlockRowProps {
@@ -74,6 +81,8 @@ export const BlockRow = memo(function BlockRow({
   const t = useT();
   const { isSelected, captureProps } = useBlockSelectable(block.id);
   const selectBlock = useBlockSelectionStore((s) => s.select);
+  // The page being edited is the first of the pages an embed in this block draws from.
+  const embedAncestors = useMemo(() => [pageId], [pageId]);
 
   async function handleDelete() {
     const snapshot = await deleteBlock(block.id);
@@ -97,6 +106,19 @@ export const BlockRow = memo(function BlockRow({
     data: { type: "block" },
   });
   const sortableStyle = { transform: CSS.Transform.toString(transform), transition };
+
+  async function handleCopyLink() {
+    const pageTitle = usePageStore.getState().pagesById[pageId]?.title ?? "";
+    const target = {
+      pageId,
+      pageTitle,
+      blockId: block.id,
+      // A block with no text (a divider, an image) is named by its type.
+      label: blockLinkLabel(block) || t(`blockType.${block.type}`),
+    };
+    const isCopied = await copyRichText(blockLinkHtml(target), blockLinkText(target));
+    toast(isCopied ? t("block.linkCopied") : t("block.copyLinkFailed"));
+  }
 
   async function handleAddChildToToggle() {
     const created = await createBlock({
@@ -128,11 +150,14 @@ export const BlockRow = memo(function BlockRow({
     case "code":
       content = (
         <CodeBlockView
+          blockId={block.id}
           code={typeof block.content.code === "string" ? block.content.code : ""}
           language={
             typeof block.content.language === "string" ? block.content.language : undefined
           }
-          onChange={(next) => updateBlockContent(block.id, next)}
+          showLineNumbers={block.content.showLineNumbers === true}
+          wrap={block.content.wrap !== false}
+          onChange={(next) => updateBlockContent(block.id, { ...block.content, ...next })}
           onBackspaceEmpty={handlers.onBackspaceEmpty}
         />
       );
@@ -200,8 +225,27 @@ export const BlockRow = memo(function BlockRow({
         />
       );
       break;
+    case "toc":
+      content = <TocBlockView pageId={pageId} />;
+      break;
+    case "pageEmbed":
+      content = (
+        <PageEmbedBlockView
+          content={block.content}
+          ancestors={embedAncestors}
+          onChange={(next) => updateBlockContent(block.id, { ...next })}
+          onBackspaceEmpty={handlers.onBackspaceEmpty}
+        />
+      );
+      break;
     case "database":
-      content = <DatabaseBlockView pageId={block.pageId} />;
+      content = (
+        <DatabaseBlockView
+          pageId={block.pageId}
+          content={block.content}
+          onChange={(next) => updateBlockContent(block.id, { ...block.content, ...next })}
+        />
+      );
       break;
     case "toggle": {
       const isExpanded = !collapsedToggleIds[block.id];
@@ -233,7 +277,8 @@ export const BlockRow = memo(function BlockRow({
       style={sortableStyle}
       className={`group relative -ms-16 flex scroll-mt-20 items-start gap-1 ps-16 print:break-inside-avoid ${isDragging ? "opacity-40" : ""} ${isSelected ? SELECTED_BLOCK_CLASS : ""}`}
     >
-      <div className="absolute start-0 flex items-center gap-0.5 pt-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 print:hidden">
+      {/* The three buttons are wider than the gutter; z-10 keeps the last one clickable where it overlaps the text. */}
+      <div className="absolute start-0 z-10 flex items-center gap-0.5 pt-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 print:hidden">
         <button
           type="button"
           {...attributes}
@@ -265,6 +310,10 @@ export const BlockRow = memo(function BlockRow({
             <DropdownMenuItem onSelect={() => selectBlock(block.id)}>
               <CheckSquare className="size-3.5" />
               {t("selection.select")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={handleCopyLink}>
+              <Link2 className="size-3.5" />
+              {t("block.copyLink")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => moveBlock(block.id, "up")}>

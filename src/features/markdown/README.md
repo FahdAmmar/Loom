@@ -26,6 +26,24 @@ creates a new (empty) page for any that don't match — all before calling
 testable in isolation, with every async, page-creating side effect
 confined to one clearly separate step.
 
+**Links to a heading or a block.** Export writes `[[Title#Heading]]` and
+`[[Title^blockId]]`. `[[Title#Heading]]` imports as a link to the page: a
+heading cannot be matched to a block before the target page's blocks exist.
+`[[Title^blockId]]` imports as a block link only when the caller passes a
+third argument, `resolveBlock(pageId, blockId) => Block | null`, and it finds
+that block on that page and the block has text; otherwise it is a link to the
+page. `api/markdownImport.ts` passes one (a backup or an export from the same
+workspace keeps its block links); pasting Markdown into a block does not, so
+a pasted `[[Title^id]]` is a link to the page.
+
+**Page embeds.** Export writes `![[Title]]`, or `![[Title#Heading]]` when the heading's
+block is among the exported blocks (the ZIP of all pages); with no resolver
+(`MarkdownOptions.embedTarget`), as in the split-pane preview, an embed is written as the
+note `_[Embedded page — open in Loom to see it]_`. Import turns a line that is only
+`![[Title]]` into an embed of that page (`pageEmbedDraft`). The exact title wins over the
+`#`/`^` split, so `![[C# Notes]]` is not page "C"; a heading part is dropped and the whole page
+is embedded, for the same reason as above. An embed is not expanded into text on export.
+
 **`createPage` calls during that resolution pass stay sequential, not
 `Promise.all`'d.** `createPage` reads the current sibling count to assign
 each new page's `order` — running several calls in parallel would have

@@ -130,3 +130,66 @@ describe("linkifyMention", () => {
     expect(await linksApi.getBacklinks(target.id)).toEqual([]);
   });
 });
+
+describe("aliases in unlinked mentions", () => {
+  const target = makePage({
+    id: "page-target",
+    title: "JavaScript",
+    aliases: ["JS", "ECMAScript"],
+  });
+  const mentioner = makePage({ id: "page-mentioner", title: "Journal" });
+
+  it("finds a mention written with an alias of three or more characters", async () => {
+    seed(
+      [target, mentioner],
+      [
+        makeBlock(
+          "paragraph",
+          { html: "Learning ECMAScript today." },
+          { pageId: mentioner.id },
+        ),
+      ],
+    );
+
+    const mentions = await linksApi.getUnlinkedMentions(target.id);
+
+    expect(mentions).toHaveLength(1);
+    expect(mentions[0]?.snippet).toContain("ECMAScript");
+  });
+
+  it("ignores an alias shorter than three characters", async () => {
+    seed(
+      [target, mentioner],
+      [makeBlock("paragraph", { html: "I like JS a lot." }, { pageId: mentioner.id })],
+    );
+
+    expect(await linksApi.getUnlinkedMentions(target.id)).toEqual([]);
+  });
+
+  it("still finds mentions by alias when the title itself is too short", async () => {
+    const short = makePage({ id: "page-short", title: "Go", aliases: ["Golang"] });
+    seed(
+      [short, mentioner],
+      [makeBlock("paragraph", { html: "Writing Golang services." }, { pageId: mentioner.id })],
+    );
+
+    expect(await linksApi.getUnlinkedMentions(short.id)).toHaveLength(1);
+  });
+
+  it("turns an alias mention into a link that shows the page title", async () => {
+    const block = makeBlock(
+      "paragraph",
+      { html: "Learning ECMAScript today." },
+      { pageId: mentioner.id },
+    );
+    seed([target, mentioner], [block]);
+
+    await linksApi.linkifyMention(block.id, target.id);
+
+    const html = String(mockDb.read().blocks[block.id]?.content.html);
+    expect(html).toContain(`data-page-id="${target.id}"`);
+    expect(html).toContain("↗ JavaScript");
+    expect(html).not.toContain("ECMAScript");
+    expect(await linksApi.getBacklinks(target.id)).toHaveLength(1);
+  });
+});

@@ -54,6 +54,55 @@ describe("importMarkdownFiles", () => {
     expect(has(two.id, one.id)).toBe(true);
   });
 
+  it("imports ![[Title]] as an embed of that page, and counts it as a link", async () => {
+    await importMarkdownFiles(
+      [
+        { name: "host.md", text: "# Host\n\n![[Source]]" },
+        { name: "source.md", text: "# Source\n\nBody" },
+      ],
+      WORKSPACE,
+    );
+
+    const db = mockDb.read();
+    const host = pagesTitled("Host")[0];
+    const source = pagesTitled("Source")[0];
+    const embed = Object.values(db.blocks).find((b) => b.pageId === host.id);
+    expect(embed).toMatchObject({ type: "pageEmbed", content: { pageId: source.id } });
+    expect(
+      Object.values(db.links).some(
+        (l) => l.sourcePageId === host.id && l.targetPageId === source.id,
+      ),
+    ).toBe(true);
+  });
+
+  it("restores a link to a block of an existing page, and degrades one whose block is gone", async () => {
+    const db = mockDb.read();
+    const existing = Object.values(db.pages).find((p) => !p.deletedAt)!;
+    const target = Object.values(db.blocks).find(
+      (b) => b.pageId === existing.id && typeof b.content.html === "string" && b.content.html,
+    )!;
+
+    await importMarkdownFiles(
+      [
+        {
+          name: "x.md",
+          text: `# X\n\n[[${existing.title}^${target.id}]] and [[${existing.title}^block-gone]]`,
+        },
+      ],
+      WORKSPACE,
+    );
+
+    const [page] = pagesTitled("X");
+    const html = Object.values(mockDb.read().blocks)
+      .filter((b) => b.pageId === page.id)
+      .map((b) => String(b.content.html))
+      .join("");
+    expect(html).toContain(`data-target-block="${target.id}"`);
+    expect(html).toContain("data-block-link");
+    expect(html).not.toContain("block-gone");
+    expect(html.match(/data-page-id="/g)).toHaveLength(2);
+  });
+
   it("links to an existing page instead of creating a duplicate", async () => {
     const existing = Object.values(mockDb.read().pages).find((p) => !p.deletedAt)!;
     const result = await importMarkdownFiles(

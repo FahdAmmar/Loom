@@ -1,16 +1,54 @@
 import { parseHtmlFragment } from "@/lib/html";
+import { pageLinkLabel, pageLinkTitleOf } from "@/lib/pageLink";
 import type { Block, BlockType } from "@/types/entities";
+
+/** Attributes of an opening tag. Quoted values are skipped whole, so a `>` inside one (a link to
+ * a heading called "a > b") does not end the tag early. */
+const TAG_ATTRIBUTES = String.raw`(?:[^>"']|"[^"]*"|'[^']*')*`;
 
 /** Matches the HTML the pageLink Tiptap node renders/parses (see features/editor/nodes),
  * regardless of attribute order within the tag. */
-const PAGE_LINK_ID_PATTERN =
-  /<span\b(?=[^>]*\bdata-page-link\b)(?=[^>]*\bdata-page-id="([^"]+)")[^>]*>/g;
+const PAGE_LINK_ID_PATTERN = new RegExp(
+  String.raw`<span\b(?=${TAG_ATTRIBUTES}\bdata-page-link\b)(?=${TAG_ATTRIBUTES}\bdata-page-id="([^"]+)")${TAG_ATTRIBUTES}>`,
+  "g",
+);
+const HEADING_ATTRIBUTE_PATTERN = /\bdata-heading="([^"]*)"/;
+
+function escapeText(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** The heading text of a chip's opening tag, ready to sit between tags (an attribute value
+ * already has `&` and quotes escaped, but may still hold a raw `<` or `>`). */
+function headingOfOpenTag(openTag: string): string | null {
+  const value = HEADING_ATTRIBUTE_PATTERN.exec(openTag)?.[1];
+  return value ? value.replace(/</g, "&lt;").replace(/>/g, "&gt;") : null;
+}
 
 /** Every page id referenced by [[wikilink]] chips inside a block's stored HTML. */
 export function extractPageLinkIdsFromHtml(html: string): string[] {
   const ids: string[] = [];
   for (const match of html.matchAll(PAGE_LINK_ID_PATTERN)) ids.push(match[1]);
   return ids;
+}
+
+const BLOCK_LINK_TARGET_PATTERN = new RegExp(
+  String.raw`<span\b(?=${TAG_ATTRIBUTES}\bdata-page-link\b)(?=${TAG_ATTRIBUTES}\bdata-page-id="([^"]+)")(?=${TAG_ATTRIBUTES}\bdata-target-block="([^"]+)")${TAG_ATTRIBUTES}>`,
+  "g",
+);
+
+export interface LinkTarget {
+  pageId: string;
+  blockId: string;
+}
+
+/** The page and block of every chip in a block's stored HTML that points at a block (a heading or any other). */
+export function extractBlockLinkTargetsFromHtml(html: string): LinkTarget[] {
+  if (!html.includes("data-target-block")) return [];
+  return Array.from(html.matchAll(BLOCK_LINK_TARGET_PATTERN), (match) => ({
+    pageId: match[1],
+    blockId: match[2],
+  }));
 }
 
 /**
@@ -33,13 +71,13 @@ export function updateWikilinkTitlesInHtml(
 ): string {
   const escapedId = pageId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = new RegExp(
-    `(<span\\b(?=[^>]*\\bdata-page-link\\b)(?=[^>]*\\bdata-page-id="${escapedId}")[^>]*>)([^<]*)(</span>)`,
+    `(<span\\b(?=${TAG_ATTRIBUTES}\\bdata-page-link\\b)(?=${TAG_ATTRIBUTES}\\bdata-page-id="${escapedId}")${TAG_ATTRIBUTES}>)([^<]*)(</span>)`,
     "g",
   );
   return html.replace(
     pattern,
     (_match, openTag: string, _oldText: string, closeTag: string) =>
-      `${openTag}↗ ${newTitle}${closeTag}`,
+      `${openTag}${pageLinkLabel(escapeText(newTitle), headingOfOpenTag(openTag))}${closeTag}`,
   );
 }
 
@@ -74,18 +112,47 @@ export function extractPlainText(block: Block): string {
   return "";
 }
 
-/** How much text `buildSnippet` keeps on each side of a match. Exported so
- * callers that also need to report a highlight offset *into the snippet*
- * (see `api/search.ts`) can stay in step with it. */
-export const SNIPPET_RADIUS = 40;
+/** How many characters of a block a link chip and the `[[Page^` menu show. */
+export const BLOCK_LINK_LABEL_LENGTH = 60;
+
+/**
+ * The first words of a block, on one line, for a link chip or a menu row. Empty when the block
+ * has no text (a divider, an image without alt text); the caller then names the block by its type.
+ */
+export function blockLinkLabel(block: Block): string {
+  const text = extractPlainText(block).replace(/\s+/g, " ").trim();
+  const characters = Array.from(text);
+  if (characters.length <= BLOCK_LINK_LABEL_LENGTH) return text;
+  return `${characters.slice(0, BLOCK_LINK_LABEL_LENGTH).join("").trimEnd()}…`;
+}
+
+/** How much text `buildSnippet` keeps on each side of a match. */
+const SNIPPET_RADIUS = 40;
+
+/** Short excerpt around a match, with an ellipsis on whichever side got cut off,
+ * plus where the match starts *inside* that excerpt — so a caller can highlight
+ * it. Both are computed together because the excerpt is trimmed and may gain a
+ * leading ellipsis, and a separately derived offset would then be off by one. */
+export function buildHighlightedSnippet(
+  text: string,
+  matchIndex: number,
+  matchLength: number,
+): { snippet: string; matchStart: number } {
+  const start = Math.max(0, matchIndex - SNIPPET_RADIUS);
+  const end = Math.min(text.length, matchIndex + matchLength + SNIPPET_RADIUS);
+  const window = text.slice(start, end);
+  const prefix = start > 0 ? "…" : "";
+  const suffix = end < text.length ? "…" : "";
+  const trimmedStart = window.length - window.trimStart().length;
+  return {
+    snippet: `${prefix}${window.trim()}${suffix}`,
+    matchStart: prefix.length + Math.max(0, matchIndex - start - trimmedStart),
+  };
+}
 
 /** Short excerpt around a match, with an ellipsis on whichever side got cut off. */
 export function buildSnippet(text: string, matchIndex: number, matchLength: number): string {
-  const start = Math.max(0, matchIndex - SNIPPET_RADIUS);
-  const end = Math.min(text.length, matchIndex + matchLength + SNIPPET_RADIUS);
-  const prefix = start > 0 ? "…" : "";
-  const suffix = end < text.length ? "…" : "";
-  return `${prefix}${text.slice(start, end).trim()}${suffix}`;
+  return buildHighlightedSnippet(text, matchIndex, matchLength).snippet;
 }
 
 /**
@@ -102,13 +169,17 @@ export function buildSnippet(text: string, matchIndex: number, matchLength: numb
  * is a case-insensitive substring, the same trade-off `api/search.ts`
  * already makes — not a whole-word match, so a title that's a substring of
  * an unrelated word can also match.
+ *
+ * `mentionText` is the text to look for, when it is not the title (an alias of
+ * the page). The chip always shows the page's title.
  */
 export function insertWikilinkForMention(
   html: string,
   targetPageId: string,
   targetTitle: string,
+  mentionText: string = targetTitle,
 ): string | null {
-  const needle = targetTitle.trim().toLowerCase();
+  const needle = mentionText.trim().toLowerCase();
   if (!needle) return null;
 
   const container = parseHtmlFragment(html);
@@ -171,7 +242,14 @@ function domNodeToMarkdown(node: ChildNode): string {
   if (el.hasAttribute("data-page-link")) {
     // Obsidian-style plain-text wikilink — the "↗ " prefix is Loom's own
     // chip label styling, not part of the title.
-    return `[[${(el.textContent ?? "").replace(/^↗\s*/, "")}]]`;
+    const heading = el.getAttribute("data-heading");
+    const title = pageLinkTitleOf(el.textContent ?? "", heading);
+    const targetBlockId = el.getAttribute("data-target-block");
+    // For a block link `data-heading` holds the block's first words, which Markdown cannot use.
+    if (el.hasAttribute("data-block-link") && targetBlockId) {
+      return `[[${title}^${targetBlockId}]]`;
+    }
+    return heading ? `[[${title}#${heading.replace(/[[\]]/g, "")}]]` : `[[${title}]]`;
   }
 
   const inner = Array.from(el.childNodes).map(domNodeToMarkdown).join("");
@@ -222,6 +300,31 @@ export function getOrderedBlocks(
   return Object.values(blocksById)
     .filter((b) => b.pageId === pageId && b.parentBlockId === parentBlockId)
     .sort((a, b) => a.order - b.order);
+}
+
+/** Every block of a page in reading order: a toggle's children come right after the toggle. */
+export function getReadingOrderBlocks(
+  blocksById: Record<string, Block>,
+  pageId: string,
+): Block[] {
+  const childrenByParent = new Map<string | null, Block[]>();
+  for (const block of Object.values(blocksById)) {
+    if (block.pageId !== pageId) continue;
+    const siblings = childrenByParent.get(block.parentBlockId) ?? [];
+    siblings.push(block);
+    childrenByParent.set(block.parentBlockId, siblings);
+  }
+
+  const ordered: Block[] = [];
+  function walk(parentId: string | null) {
+    const siblings = childrenByParent.get(parentId) ?? [];
+    for (const block of [...siblings].sort((a, b) => a.order - b.order)) {
+      ordered.push(block);
+      walk(block.id);
+    }
+  }
+  walk(null);
+  return ordered;
 }
 
 /** Every descendant id of a block (e.g. a toggle's children) — for cascade delete. */

@@ -3,7 +3,9 @@ import {
   Copy,
   FileCode,
   FileDown,
+  ExternalLink,
   MoreHorizontal,
+  PanelRight,
   Plus,
   Printer,
   Star,
@@ -22,12 +24,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import * as blocksApi from "@/api/blocks";
 import * as templatesApi from "@/api/templates";
-import { markdownToHtmlDocument } from "@/features/markdown/exportHtml";
-import { pageToMarkdown } from "@/features/markdown/exportMarkdown";
+import { createEmbedTargetLabeler, pageToMarkdown } from "@/features/markdown/exportMarkdown";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useTabActions } from "@/hooks/useTabActions";
 import { useT } from "@/i18n/useT";
 import { downloadTextFile } from "@/lib/downloadFile";
 import { toSafeFileName } from "@/lib/fileName";
+import { SPLIT_MEDIA_QUERY } from "@/lib/splitView";
 import { useSettingsStore } from "@/stores/useSettingsStore";
+import { useSplitViewStore } from "@/stores/useSplitViewStore";
 import { getDescendantIds } from "@/lib/tree";
 import { useToast } from "@/hooks/useToast";
 import { usePageStore } from "@/stores/usePageStore";
@@ -59,9 +64,16 @@ export function PageActionsMenu({
   const { toast } = useToast();
   const t = useT();
   const direction = useSettingsStore((s) => s.direction);
+  const { open: openTab } = useTabActions();
+  const openInSplit = useSplitViewStore((s) => s.open);
+  const canSplit = useMediaQuery(SPLIT_MEDIA_QUERY);
   const [isConfirmingDelete, setConfirmingDelete] = useState(false);
 
   const descendantCount = getDescendantIds(pagesById, pageId).length;
+
+  function handleOpenInNewTab() {
+    openTab(`/w/${WORKSPACE_ID}/p/${pageId}`, { background: false });
+  }
 
   async function handleAddSubpage() {
     const child = await createPage(WORKSPACE_ID, pageId);
@@ -70,7 +82,7 @@ export function PageActionsMenu({
 
   async function handleSaveAsTemplate() {
     await templatesApi.createTemplateFromPage(pageId, WORKSPACE_ID, pageTitle);
-    toast(`Saved "${pageTitle}" as a template`, "success");
+    toast(t("page.savedAsTemplate", { title: pageTitle }), "success");
   }
 
   function handlePrint() {
@@ -81,11 +93,16 @@ export function PageActionsMenu({
   async function handleExport(format: "markdown" | "html") {
     try {
       const blocks = await blocksApi.listBlocks(pageId);
-      const markdown = pageToMarkdown(pageTitle, pageId, blocks);
+      const markdown = pageToMarkdown(pageTitle, pageId, blocks, {
+        tocAsList: format === "html",
+        embedTarget: createEmbedTargetLabeler(Object.values(pagesById), blocks),
+      });
       const baseName = toSafeFileName(pageTitle);
       if (format === "markdown") {
         downloadTextFile(`${baseName}.md`, markdown, "text/markdown;charset=utf-8");
       } else {
+        // Loaded on demand: the Markdown parser is only needed for this export.
+        const { markdownToHtmlDocument } = await import("@/features/markdown/exportHtml");
         const html = markdownToHtmlDocument(pageTitle, markdown, { dir: direction });
         downloadTextFile(`${baseName}.html`, html, "text/html;charset=utf-8");
       }
@@ -112,8 +129,8 @@ export function PageActionsMenu({
     setConfirmingDelete(false);
     const snapshot = await deletePage(pageId);
     onDeleted?.();
-    toast(`Deleted "${pageTitle}"`, "default", {
-      label: "Undo",
+    toast(t("page.deleted", { title: pageTitle }), "default", {
+      label: t("history.undo"),
       onClick: () => undoDeletePage(snapshot),
     });
   }
@@ -125,7 +142,7 @@ export function PageActionsMenu({
           <button
             type="button"
             className={triggerClassName}
-            aria-label={`More actions for ${pageTitle}`}
+            aria-label={t("page.moreActions", { title: pageTitle })}
           >
             <MoreHorizontal className="size-3.5" />
           </button>
@@ -133,23 +150,33 @@ export function PageActionsMenu({
         <DropdownMenuContent align="start">
           <DropdownMenuItem onSelect={() => toggleFavorite(pageId)}>
             {isFavorite ? <StarOff className="size-3.5" /> : <Star className="size-3.5" />}
-            {isFavorite ? "Remove from favorites" : "Add to favorites"}
+            {isFavorite ? t("page.unfavorite") : t("page.favorite")}
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={handleOpenInNewTab}>
+            <ExternalLink className="size-3.5" />
+            {t("tabs.openInNewTab")}
+          </DropdownMenuItem>
+          {canSplit && (
+            <DropdownMenuItem onSelect={() => openInSplit(pageId)}>
+              <PanelRight className="size-3.5" />
+              {t("split.open")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={handleAddSubpage}>
             <Plus className="size-3.5" />
-            Add subpage
+            {t("page.addSubpage")}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={handleSaveAsTemplate}>
             <Plus className="size-3.5" />
-            Save as template
+            {t("page.saveAsTemplate")}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={handleDuplicate}>
             <Copy className="size-3.5" />
-            Duplicate
+            {t("page.duplicate")}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={handlePrint}>
             <Printer className="size-3.5" />
-            Print / Save as PDF
+            {t("page.print")}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => handleExport("markdown")}>
             <FileDown className="size-3.5" />
@@ -162,20 +189,22 @@ export function PageActionsMenu({
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onSelect={handleDeleteSelect}>
             <Trash2 className="size-3.5" />
-            Delete
+            {t("common.delete")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
       <ConfirmDialog
         open={isConfirmingDelete}
-        title={`Delete "${pageTitle}"?`}
+        title={t("page.deleteTitle", { title: pageTitle })}
         description={
-          descendantCount > 0
-            ? `This also deletes ${descendantCount} sub-page${descendantCount === 1 ? "" : "s"} beneath it. This can't be undone.`
-            : "This can't be undone."
+          descendantCount === 0
+            ? t("page.deleteDescription")
+            : descendantCount === 1
+              ? t("page.deleteDescriptionOne")
+              : t("page.deleteDescriptionMany", { count: descendantCount })
         }
-        confirmLabel="Delete"
+        confirmLabel={t("common.delete")}
         variant="destructive"
         onConfirm={handleConfirmDelete}
         onCancel={() => setConfirmingDelete(false)}

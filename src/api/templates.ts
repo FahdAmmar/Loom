@@ -1,6 +1,7 @@
 import { ApiError } from "@/api/client";
 import { mockDb, networkDelay } from "@/api/_mockDb";
 import { getOrderedBlocks } from "@/lib/blocks";
+import { applyTaskMeta } from "@/lib/tasks";
 import type { Block, Page, Template, TemplateBlock } from "@/types/entities";
 
 /** Recursively captures a block and its descendants (via parentBlockId) into template shape. */
@@ -11,7 +12,9 @@ function buildTemplateBlockTree(
 ): TemplateBlock[] {
   return getOrderedBlocks(blocksById, pageId, parentBlockId).map((block) => ({
     type: block.type,
-    content: block.content,
+    // A due date belongs to the day it was set; every page made from the template would be overdue.
+    content:
+      block.type === "checklist" ? applyTaskMeta(block.content, { due: null }) : block.content,
     order: block.order,
     children: buildTemplateBlockTree(blocksById, pageId, block.id),
   }));

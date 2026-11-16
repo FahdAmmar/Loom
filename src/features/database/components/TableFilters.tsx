@@ -1,6 +1,7 @@
 import { Filter, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { usePageTitleOf } from "@/features/database/relationHooks";
 import {
   operatorNeedsValue,
   operatorsForType,
@@ -11,9 +12,13 @@ import {
 } from "@/features/database/tableUtils";
 import type { MessageKey } from "@/i18n";
 import { useT } from "@/i18n/useT";
+import { relationTargetIds } from "@/lib/relations";
+import type { PageProperty } from "@/types/entities";
 
 interface TableFiltersProps {
   columns: DerivedColumn[];
+  /** The rows' values; a relation filter offers the pages the column points at. */
+  properties: PageProperty[];
   filters: TableFilter[];
   onChange: (filters: TableFilter[]) => void;
 }
@@ -33,8 +38,12 @@ const OPERATOR_LABELS: Record<FilterOperator, MessageKey> = {
 const FIELD_CLASS =
   "border-border focus-visible:border-ring rounded-md border bg-transparent px-2 py-1 text-sm outline-none";
 
-export function TableFilters({ columns, filters, onChange }: TableFiltersProps) {
+export function TableFilters({ columns, properties, filters, onChange }: TableFiltersProps) {
   const t = useT();
+
+  // A stored filter can name a column that has since disappeared; it stays visible so it can be removed.
+  const isMissingColumn = (key: string) =>
+    key !== TITLE_FILTER_KEY && !columns.some((column) => column.key === key);
 
   const typeOf = (key: string) =>
     key === TITLE_FILTER_KEY ? "title" : (columns.find((c) => c.key === key)?.type ?? "text");
@@ -77,6 +86,7 @@ export function TableFilters({ columns, filters, onChange }: TableFiltersProps) 
                   {column.key}
                 </option>
               ))}
+              {isMissingColumn(filter.key) && <option value={filter.key}>{filter.key}</option>}
             </select>
             <select
               aria-label={t("filter.operator")}
@@ -92,7 +102,14 @@ export function TableFilters({ columns, filters, onChange }: TableFiltersProps) 
                 </option>
               ))}
             </select>
-            {operatorNeedsValue(filter.operator) && (
+            {operatorNeedsValue(filter.operator) && type === "relation" && (
+              <RelationFilterValue
+                value={filter.value}
+                pageIds={relationTargetIds(properties, filter.key)}
+                onChange={(value) => update(filter.id, { value })}
+              />
+            )}
+            {operatorNeedsValue(filter.operator) && type !== "relation" && (
               <input
                 aria-label={t("filter.value")}
                 type={type === "number" ? "number" : type === "date" ? "date" : "text"}
@@ -124,5 +141,40 @@ export function TableFilters({ columns, filters, onChange }: TableFiltersProps) 
         {t(filters.length === 0 ? "filter.add" : "filter.addAnother")}
       </Button>
     </fieldset>
+  );
+}
+
+interface RelationFilterValueProps {
+  value: string;
+  pageIds: string[];
+  onChange: (value: string) => void;
+}
+
+/** A relation is filtered by one page, picked from the pages the column points at. */
+function RelationFilterValue({ value, pageIds, onChange }: RelationFilterValueProps) {
+  const t = useT();
+  const titleOf = usePageTitleOf();
+  const choices = pageIds.flatMap((id) => {
+    const title = titleOf(id);
+    return title === null ? [] : [{ id, title }];
+  });
+  // A saved choice whose page was deleted stays visible, so the filter can be changed or removed.
+  const isStale = value !== "" && !choices.some((choice) => choice.id === value);
+
+  return (
+    <select
+      aria-label={t("filter.value")}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className={`${FIELD_CLASS} min-w-32`}
+    >
+      <option value="">{t("filter.choosePage")}</option>
+      {choices.map((choice) => (
+        <option key={choice.id} value={choice.id}>
+          {choice.title}
+        </option>
+      ))}
+      {isStale && <option value={value}>{t("relation.unavailable")}</option>}
+    </select>
   );
 }

@@ -1,13 +1,18 @@
-import { FilePlus, Home, RotateCcw } from "lucide-react";
+import { FilePlus, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import * as backupApi from "@/api/backup";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/EmptyState";
+import { WorkspaceHome } from "@/features/workspace/components/WorkspaceHome";
 import { usePageStore } from "@/stores/usePageStore";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
+import { useT } from "@/i18n/useT";
 
 export function WorkspaceRoute() {
+  const t = useT();
+  useDocumentTitle(t("home.title"));
   const { workspaceId } = useParams();
   const pagesById = usePageStore((s) => s.pagesById);
   const isLoading = usePageStore((s) => s.isLoading);
@@ -34,14 +39,14 @@ export function WorkspaceRoute() {
   if (!hasPages) {
     return (
       <EmptyState
+        as="h1"
         icon={<FilePlus className="size-5" />}
-        title="Create your first page"
-        description="Everything in Loom starts as a page — or load the built-in demo content to see
-          Loom with sample pages, tags, and templates already in place."
+        title={t("workspace.firstTitle")}
+        description={t("workspace.firstDescription")}
         action={
           <div className="mt-2 flex items-center gap-2">
             <Button size="sm" onClick={handleNewPage}>
-              New page
+              {t("page.new")}
             </Button>
             <Button size="sm" variant="outline" onClick={handleLoadDemoContent}>
               {isResetting ? (
@@ -49,7 +54,7 @@ export function WorkspaceRoute() {
               ) : (
                 <RotateCcw className="size-3.5" />
               )}
-              Load demo content
+              {t("workspace.loadDemo")}
             </Button>
           </div>
         }
@@ -57,16 +62,5 @@ export function WorkspaceRoute() {
     );
   }
 
-  return (
-    <EmptyState
-      icon={<Home className="size-5" />}
-      title="Pick a page from the sidebar"
-      description="Or start a new one and begin writing."
-      action={
-        <Button variant="outline" size="sm" className="mt-2" onClick={handleNewPage}>
-          New page
-        </Button>
-      }
-    />
-  );
+  return <WorkspaceHome workspaceId={workspaceId ?? "default"} onNewPage={handleNewPage} />;
 }

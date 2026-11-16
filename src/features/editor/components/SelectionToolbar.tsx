@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { HIGHLIGHT_COLORS, type HighlightColor } from "@/features/editor/extensions/Highlight";
+import { useT } from "@/i18n/useT";
 import { cn } from "@/lib/utils";
 import { normalizeLinkUrl } from "@/lib/url";
 
@@ -34,6 +35,7 @@ const BUTTON_ACTIVE_CLASS = "bg-accent text-foreground";
  * selection and focus.
  */
 export function SelectionToolbar({ editor }: SelectionToolbarProps) {
+  const t = useT();
   const [isEditingLink, setEditingLink] = useState(false);
   const [linkValue, setLinkValue] = useState("");
   const [isLinkInvalid, setLinkInvalid] = useState(false);
@@ -116,35 +118,35 @@ export function SelectionToolbar({ editor }: SelectionToolbarProps) {
 
   const formatButtons = [
     {
-      label: "Bold",
+      label: t("format.bold"),
       shortcut: "Ctrl+B",
       icon: Bold,
       isActive: active.bold,
       run: () => editor.chain().focus().toggleBold().run(),
     },
     {
-      label: "Italic",
+      label: t("format.italic"),
       shortcut: "Ctrl+I",
       icon: Italic,
       isActive: active.italic,
       run: () => editor.chain().focus().toggleItalic().run(),
     },
     {
-      label: "Underline",
+      label: t("format.underline"),
       shortcut: "Ctrl+U",
       icon: Underline,
       isActive: active.underline,
       run: () => editor.chain().focus().toggleUnderline().run(),
     },
     {
-      label: "Strikethrough",
+      label: t("format.strike"),
       shortcut: "Ctrl+Shift+S",
       icon: Strikethrough,
       isActive: active.strike,
       run: () => editor.chain().focus().toggleStrike().run(),
     },
     {
-      label: "Code",
+      label: t("format.code"),
       shortcut: "Ctrl+E",
       icon: Code,
       isActive: active.code,
@@ -161,16 +163,16 @@ export function SelectionToolbar({ editor }: SelectionToolbarProps) {
     >
       {isPickingHighlight ? (
         <fieldset className="m-0 flex min-w-0 items-center gap-1 border-0 p-0">
-          <legend className="sr-only">Highlight color</legend>
+          <legend className="sr-only">{t("highlight.colors")}</legend>
           {HIGHLIGHT_COLORS.map((color) => {
             const isCurrent = active.highlightColor === color;
             return (
               <button
                 key={color}
                 type="button"
-                aria-label={`${color} highlight`}
+                aria-label={t(`highlight.${color}`)}
                 aria-pressed={isCurrent}
-                title={`${color[0].toUpperCase()}${color.slice(1)} highlight`}
+                title={t(`highlight.${color}`)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => applyHighlight(color)}
                 style={{ backgroundColor: `var(--highlight-${color})` }}
@@ -183,8 +185,8 @@ export function SelectionToolbar({ editor }: SelectionToolbarProps) {
           {active.highlight && (
             <button
               type="button"
-              aria-label="Remove highlight"
-              title="Remove highlight"
+              aria-label={t("highlight.remove")}
+              title={t("highlight.remove")}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 editor.chain().focus().unsetHighlight().run();
@@ -197,8 +199,8 @@ export function SelectionToolbar({ editor }: SelectionToolbarProps) {
           )}
           <button
             type="button"
-            aria-label="Close highlight colors"
-            title="Close"
+            aria-label={t("highlight.closeColors")}
+            title={t("common.close")}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => setPickingHighlight(false)}
             className={BUTTON_CLASS}
@@ -217,8 +219,8 @@ export function SelectionToolbar({ editor }: SelectionToolbarProps) {
               setLinkInvalid(false);
             }}
             onKeyDown={handleLinkKeyDown}
-            placeholder="Paste or type a link"
-            aria-label="Link URL"
+            placeholder={t("link.placeholder")}
+            aria-label={t("link.url")}
             aria-invalid={isLinkInvalid}
             className={cn(
               "bg-background text-foreground h-7 w-52 rounded border px-2 text-sm outline-none",
@@ -227,8 +229,8 @@ export function SelectionToolbar({ editor }: SelectionToolbarProps) {
           />
           <button
             type="button"
-            aria-label="Apply link"
-            title="Apply link"
+            aria-label={t("link.apply")}
+            title={t("link.apply")}
             onClick={applyLink}
             className={BUTTON_CLASS}
           >
@@ -236,8 +238,8 @@ export function SelectionToolbar({ editor }: SelectionToolbarProps) {
           </button>
           <button
             type="button"
-            aria-label="Cancel"
-            title="Cancel"
+            aria-label={t("common.cancel")}
+            title={t("common.cancel")}
             onClick={() => {
               setEditingLink(false);
               editor.commands.focus();
@@ -248,7 +250,7 @@ export function SelectionToolbar({ editor }: SelectionToolbarProps) {
           </button>
           {isLinkInvalid && (
             <span role="alert" className="text-destructive pe-1 text-xs">
-              Enter a valid web address
+              {t("link.invalid")}
             </span>
           )}
         </div>
@@ -272,9 +274,9 @@ export function SelectionToolbar({ editor }: SelectionToolbarProps) {
           <span className="bg-border mx-0.5 h-4 w-px" aria-hidden="true" />
           <button
             type="button"
-            aria-label={active.link ? "Edit link" : "Add link"}
+            aria-label={t(active.link ? "link.edit" : "link.add")}
             aria-pressed={active.link}
-            title={active.link ? "Edit link" : "Add link"}
+            title={t(active.link ? "link.edit" : "link.add")}
             onMouseDown={(e) => e.preventDefault()}
             onClick={startEditingLink}
             className={cn(BUTTON_CLASS, active.link && BUTTON_ACTIVE_CLASS)}
@@ -284,8 +286,8 @@ export function SelectionToolbar({ editor }: SelectionToolbarProps) {
           {active.link && (
             <button
               type="button"
-              aria-label="Remove link"
-              title="Remove link"
+              aria-label={t("link.remove")}
+              title={t("link.remove")}
               onMouseDown={(e) => e.preventDefault()}
               onClick={removeLink}
               className={BUTTON_CLASS}
@@ -295,9 +297,9 @@ export function SelectionToolbar({ editor }: SelectionToolbarProps) {
           )}
           <button
             type="button"
-            aria-label="Highlight"
+            aria-label={t("highlight.title")}
             aria-pressed={active.highlight}
-            title="Highlight"
+            title={t("highlight.title")}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => setPickingHighlight(true)}
             className={cn(BUTTON_CLASS, active.highlight && BUTTON_ACTIVE_CLASS)}

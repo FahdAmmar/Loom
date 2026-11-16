@@ -1,8 +1,30 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 
+import { pageLinkLabel, pageLinkTitleOf } from "@/lib/pageLink";
+
+const WORKSPACE_ID = "default";
+
+/** The query parameter that carries the block a link points at (read by `useScrollToBlock`). */
+export const BLOCK_QUERY_PARAM = "block";
+
+/** Where a wikilink chip leads: used by the live editor and by text drawn without one. */
+export function pageLinkPath(pageId: string, blockId?: string | null): string {
+  const path = `/w/${WORKSPACE_ID}/p/${encodeURIComponent(pageId)}`;
+  return blockId ? `${path}?${BLOCK_QUERY_PARAM}=${encodeURIComponent(blockId)}` : path;
+}
+
 export interface PageLinkAttrs {
   pageId: string;
   title: string;
+  /** The block the link points at inside the page; its id outlives edits to the block's text. */
+  blockId?: string | null;
+  /**
+   * What is shown after the page title, taken when the link was made: the heading's text, or the
+   * first words of a block. A snapshot, like `title`.
+   */
+  heading?: string | null;
+  /** The link is to a block that is not a heading, so Markdown writes it as `[[Title^id]]`. */
+  blockLink?: boolean;
 }
 
 declare module "@tiptap/core" {
@@ -24,6 +46,21 @@ export const PageLinkNode = Node.create({
     return {
       pageId: { default: null },
       title: { default: "" },
+      blockId: {
+        default: null,
+        parseHTML: (el) => el.getAttribute("data-target-block"),
+        renderHTML: (attrs) => (attrs.blockId ? { "data-target-block": attrs.blockId } : {}),
+      },
+      heading: {
+        default: null,
+        parseHTML: (el) => el.getAttribute("data-heading"),
+        renderHTML: (attrs) => (attrs.heading ? { "data-heading": attrs.heading } : {}),
+      },
+      blockLink: {
+        default: false,
+        parseHTML: (el) => el.hasAttribute("data-block-link"),
+        renderHTML: (attrs) => (attrs.blockLink ? { "data-block-link": "" } : {}),
+      },
     };
   },
 
@@ -35,7 +72,7 @@ export const PageLinkNode = Node.create({
           const el = dom as HTMLElement;
           return {
             pageId: el.getAttribute("data-page-id"),
-            title: (el.textContent ?? "").replace(/^↗\s*/, ""),
+            title: pageLinkTitleOf(el.textContent ?? "", el.getAttribute("data-heading")),
           };
         },
       },
@@ -50,7 +87,7 @@ export const PageLinkNode = Node.create({
         "data-page-id": node.attrs.pageId,
         class: "page-link-chip",
       }),
-      `↗ ${node.attrs.title}`,
+      pageLinkLabel(node.attrs.title, node.attrs.heading),
     ];
   },
 

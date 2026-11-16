@@ -21,6 +21,10 @@ Check against Loom's own conventions, not generic advice:
 - **Style**: named exports (no `export default`), a `<Component>Props` interface, the `@/` import alias, no unexplained `any`, no lint-rule disables without a comment saying why.
 - **API layer**: new `src/api/` functions are `async`, throw `ApiError` on failure rather than returning null/sentinel, and go through `_mockDb.ts`/`idbStorage.ts` rather than raw storage calls.
 - **Tests**: new pure logic in `src/lib/`/`src/api/` has a co-located `*.test.ts`; a bug fix has a regression test.
+- **Frontend only**: flag server code, secrets or `.env` files, a new network call, or a dependency that doesn't run in the browser (`.claude/rules/frontend-only.md`).
+- **User-visible text**: strings go through `t()`, with keys in both `src/i18n/en.ts` and `ar.ts`.
+- **Feature specs**: if the diff implements a feature described in `.claude/features/`, that spec must be deleted in the same change, and `docs/CHANGELOG.md` and the feature's README updated. A partly built feature keeps a spec trimmed to what remains.
+- **Markdown size**: any added or changed file under `.claude/`, and `CLAUDE.md`, stays at 200 lines or fewer.
 
 Organize feedback as:
 

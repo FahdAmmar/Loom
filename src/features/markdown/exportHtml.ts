@@ -1,6 +1,8 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 
+import { normalizeLinkUrl } from "@/lib/url";
+
 function escapeText(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -23,6 +25,46 @@ img{max-width:100%;height:auto}
 hr{border:0;border-top:1px solid var(--line)}
 @media print{body{background:#fff;color:#000}}
 `;
+
+const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+/**
+ * Links in page text open on their own, and only when they are a real web or mail address. A link
+ * with no scheme is dropped rather than guessed at (`normalizeLinkUrl` would turn "notes/plan" into
+ * "https://notes/plan"); the editor's own links always have one.
+ */
+function makeLinksSafe(node: Element) {
+  if (node.tagName !== "A" || !node.hasAttribute("href")) return;
+  const raw = node.getAttribute("href") ?? "";
+  const href = HAS_SCHEME.test(raw.trim()) ? normalizeLinkUrl(raw) : null;
+  if (href === null) {
+    node.removeAttribute("href");
+    return;
+  }
+  node.setAttribute("href", href);
+  node.setAttribute("target", "_blank");
+  node.setAttribute("rel", "noopener noreferrer");
+}
+
+/**
+ * Markup for showing page text inside the app (the read-only split pane). Page text is untrusted,
+ * so scripts and handlers go; `style` goes too, because a `<style>` block inside the app could
+ * restyle the whole interface, which a standalone export never has to worry about.
+ */
+export function markdownToSafeHtml(markdown: string): string {
+  const rendered = marked.parse(markdown, { async: false, gfm: true });
+  // The hook is global to DOMPurify, so it is removed again even if sanitizing throws.
+  DOMPurify.addHook("afterSanitizeAttributes", makeLinksSafe);
+  try {
+    return DOMPurify.sanitize(rendered, {
+      USE_PROFILES: { html: true },
+      FORBID_TAGS: ["style"],
+      FORBID_ATTR: ["style"],
+    });
+  } finally {
+    DOMPurify.removeHook("afterSanitizeAttributes", makeLinksSafe);
+  }
+}
 
 /** Standalone, self-contained HTML page. The body is sanitized because page text is untrusted. */
 export function markdownToHtmlDocument(

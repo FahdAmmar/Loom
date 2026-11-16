@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BLOCK_LINK_LABEL_LENGTH,
+  blockLinkLabel,
+  buildHighlightedSnippet,
+  buildSnippet,
+  extractBlockLinkTargetsFromHtml,
   extractPageLinkIdsFromHtml,
   extractPlainText,
   getDescendantBlockIds,
   getOrderedBlocks,
+  getReadingOrderBlocks,
   groupIntoRuns,
   updateWikilinkTitlesInHtml,
 } from "@/lib/blocks";
@@ -26,6 +32,12 @@ describe("extractPageLinkIdsFromHtml", () => {
       '<p>See <span data-page-id="page-1" data-page-link>A</span> and ' +
       '<span data-page-link data-page-id="page-2">B</span></p>';
     expect(extractPageLinkIdsFromHtml(html)).toEqual(["page-1", "page-2"]);
+  });
+
+  it("reads a chip that points at a heading, even when the heading text holds a >", () => {
+    const html =
+      '<span data-heading="a > b" data-target-block="block-1" data-page-link data-page-id="page-7">↗ Notes › a &gt; b</span>';
+    expect(extractPageLinkIdsFromHtml(html)).toEqual(["page-7"]);
   });
 
   it("ignores a span with data-page-id but no data-page-link marker", () => {
@@ -79,6 +91,29 @@ describe("updateWikilinkTitlesInHtml", () => {
     const result = updateWikilinkTitlesInHtml(html, "page-1", "New");
     expect(result).toContain("↗ New");
     expect(result).not.toContain("Old");
+  });
+
+  it("keeps the heading of a chip that points at one", () => {
+    const html =
+      '<span data-page-link data-page-id="page-1" data-target-block="block-1" data-heading="Q4 goals">↗ Old › Q4 goals</span>';
+    expect(updateWikilinkTitlesInHtml(html, "page-1", "New")).toBe(
+      '<span data-page-link data-page-id="page-1" data-target-block="block-1" data-heading="Q4 goals">↗ New › Q4 goals</span>',
+    );
+  });
+
+  it("does not cut the chip at a > inside a heading attribute", () => {
+    const html =
+      '<span data-heading="a > b" data-page-link data-page-id="page-1" data-target-block="block-1">↗ Old › a &gt; b</span>';
+    expect(updateWikilinkTitlesInHtml(html, "page-1", "New")).toBe(
+      '<span data-heading="a > b" data-page-link data-page-id="page-1" data-target-block="block-1">↗ New › a &gt; b</span>',
+    );
+  });
+
+  it("escapes markup in the new title", () => {
+    const html = '<span data-page-link data-page-id="page-1">↗ Old</span>';
+    expect(updateWikilinkTitlesInHtml(html, "page-1", "<b>New</b>")).toBe(
+      '<span data-page-link data-page-id="page-1">↗ &lt;b&gt;New&lt;/b&gt;</span>',
+    );
   });
 
   it("returns the html unchanged when there's no matching chip", () => {
@@ -262,5 +297,158 @@ describe("extractPlainText for math", () => {
     expect(extractPlainText(makeBlock("math", { latex: "\\alpha + \\beta" }))).toBe(
       "\\alpha + \\beta",
     );
+  });
+});
+
+describe("buildSnippet / buildHighlightedSnippet", () => {
+  it("returns the whole text, without ellipses, when it is short", () => {
+    expect(buildSnippet("a needle early", 2, 6)).toBe("a needle early");
+    expect(buildHighlightedSnippet("a needle early", 2, 6)).toEqual({
+      snippet: "a needle early",
+      matchStart: 2,
+    });
+  });
+
+  it("adds an ellipsis on each side that was cut", () => {
+    const text = `${"x".repeat(100)}needle${"y".repeat(100)}`;
+    const { snippet, matchStart } = buildHighlightedSnippet(text, 100, 6);
+
+    expect(snippet.startsWith("…")).toBe(true);
+    expect(snippet.endsWith("…")).toBe(true);
+    expect(snippet.slice(matchStart, matchStart + 6)).toBe("needle");
+  });
+
+  // Regression: the excerpt is trimmed, so a window that begins on a space used to
+  // leave the reported match start one character too far to the right.
+  it("keeps matchStart on the match when the cut falls on whitespace", () => {
+    const text = `${"filler words ".repeat(12)}zebra appears late`;
+    const index = text.indexOf("zebra");
+    expect(text[index - 40]).toBe(" "); // the window starts on a space
+
+    const { snippet, matchStart } = buildHighlightedSnippet(text, index, 5);
+    expect(snippet.slice(matchStart, matchStart + 5)).toBe("zebra");
+  });
+
+  it("never reports a start inside the leading ellipsis", () => {
+    const text = `${" ".repeat(60)}needle`;
+    const { snippet, matchStart } = buildHighlightedSnippet(text, 60, 6);
+    expect(snippet.slice(matchStart, matchStart + 6)).toBe("needle");
+  });
+});
+
+describe("blockLinkLabel", () => {
+  it("is the text of a short block", () => {
+    expect(blockLinkLabel(makeBlock("paragraph", { html: "<p>Hello <b>world</b></p>" }))).toBe(
+      "Hello world",
+    );
+  });
+
+  it("cuts a long block at the limit and adds an ellipsis", () => {
+    const label = blockLinkLabel(makeBlock("paragraph", { html: "a".repeat(100) }));
+
+    expect(label).toBe(`${"a".repeat(BLOCK_LINK_LABEL_LENGTH)}…`);
+  });
+
+  it("does not leave a space before the ellipsis", () => {
+    const label = blockLinkLabel(makeBlock("paragraph", { html: "word ".repeat(40) }));
+
+    expect(label.endsWith("word…")).toBe(true);
+    expect(Array.from(label).length).toBeLessThanOrEqual(BLOCK_LINK_LABEL_LENGTH + 1);
+  });
+
+  it("keeps a block of exactly the limit whole", () => {
+    const text = "a".repeat(BLOCK_LINK_LABEL_LENGTH);
+    expect(blockLinkLabel(makeBlock("paragraph", { html: text }))).toBe(text);
+  });
+
+  it("does not split a character made of two code units", () => {
+    const label = blockLinkLabel(makeBlock("paragraph", { html: "😀".repeat(80) }));
+
+    expect(Array.from(label)).toHaveLength(BLOCK_LINK_LABEL_LENGTH + 1);
+    expect(label).not.toContain("\uFFFD");
+  });
+
+  it("puts the lines of a code block on one line", () => {
+    expect(blockLinkLabel(makeBlock("code", { code: "const a = 1;\n\nconst b = 2;" }))).toBe(
+      "const a = 1; const b = 2;",
+    );
+  });
+
+  it("is empty for a block with no text", () => {
+    expect(blockLinkLabel(makeBlock("paragraph", { html: "<p></p>" }))).toBe("");
+    expect(blockLinkLabel(makeBlock("divider", {}))).toBe("");
+  });
+
+  it("uses the alt text and caption of an image, and is empty without them", () => {
+    expect(blockLinkLabel(makeBlock("image", { url: "x.png", alt: "A cat" }))).toBe("A cat");
+    expect(blockLinkLabel(makeBlock("image", { url: "x.png" }))).toBe("");
+  });
+
+  it("reads Arabic text", () => {
+    expect(blockLinkLabel(makeBlock("paragraph", { html: "<p>مرحباً بالعالم</p>" }))).toBe(
+      "مرحباً بالعالم",
+    );
+  });
+});
+
+describe("getReadingOrderBlocks", () => {
+  it("puts a toggle's children right after the toggle, in order", () => {
+    const toggle = makeBlock("toggle", { html: "T" }, { order: 0 });
+    const child2 = makeBlock(
+      "paragraph",
+      { html: "2" },
+      { order: 1, parentBlockId: toggle.id },
+    );
+    const child1 = makeBlock(
+      "paragraph",
+      { html: "1" },
+      { order: 0, parentBlockId: toggle.id },
+    );
+    const after = makeBlock("paragraph", { html: "after" }, { order: 1 });
+    const blocksById = Object.fromEntries(
+      [after, child2, toggle, child1].map((b) => [b.id, b]),
+    );
+
+    expect(getReadingOrderBlocks(blocksById, "page-1").map((b) => b.id)).toEqual([
+      toggle.id,
+      child1.id,
+      child2.id,
+      after.id,
+    ]);
+  });
+
+  it("leaves out the blocks of other pages", () => {
+    const mine = makeBlock("paragraph", { html: "a" }, { pageId: "page-1" });
+    const theirs = makeBlock("paragraph", { html: "b" }, { pageId: "page-2" });
+    const blocksById = { [mine.id]: mine, [theirs.id]: theirs };
+
+    expect(getReadingOrderBlocks(blocksById, "page-1")).toEqual([mine]);
+  });
+});
+
+describe("extractBlockLinkTargetsFromHtml", () => {
+  it("lists the page and block of each chip that points at a block", () => {
+    const html =
+      '<p><span data-page-link="" data-page-id="p1" data-target-block="b1" data-heading="Intro">A</span> and ' +
+      '<span data-target-block="b2" data-page-id="p2" data-page-link="">B</span></p>';
+
+    expect(extractBlockLinkTargetsFromHtml(html)).toEqual([
+      { pageId: "p1", blockId: "b1" },
+      { pageId: "p2", blockId: "b2" },
+    ]);
+  });
+
+  it("skips a link to a whole page and text with no chips", () => {
+    expect(
+      extractBlockLinkTargetsFromHtml('<span data-page-link="" data-page-id="p1">A</span>'),
+    ).toEqual([]);
+    expect(extractBlockLinkTargetsFromHtml("<p>plain</p>")).toEqual([]);
+  });
+
+  it("is not fooled by a > inside a quoted value", () => {
+    const html =
+      '<span data-page-link="" data-heading="a > b" data-page-id="p1" data-target-block="b1">x</span>';
+
+    expect(extractBlockLinkTargetsFromHtml(html)).toEqual([{ pageId: "p1", blockId: "b1" }]);
   });
 });

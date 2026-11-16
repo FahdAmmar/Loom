@@ -6,15 +6,17 @@ import "@testing-library/jest-dom/vitest";
 import "fake-indexeddb/auto";
 
 import { mockDb } from "@/api/_mockDb";
+import { loadLocale } from "@/i18n";
+import { tabSync } from "@/api/tabSync";
+import { FakeBroadcastChannel } from "@/test/fakeBroadcastChannel";
 
 /**
- * Node ships its own experimental `localStorage` global, and because it
- * already exists when the jsdom environment boots, jsdom never installs its
- * own — leaving `localStorage` permanently `undefined` here (Node logs
- * "localStorage is not available because --localstorage-file was not
- * provided"). The mock DB still needs it: `initDb()` reads the legacy
- * pre-IndexedDB key through `localStorage` to migrate old users forward.
- * So provide a minimal in-memory Storage, only when nothing else supplied one.
+ * Node 25+ ships an experimental `localStorage` global that shadows jsdom's
+ * and is `undefined` without --localstorage-file. vite.config.ts turns it off
+ * for the workers, so jsdom normally supplies a real Storage here. This shim
+ * is only a safety net for a run that bypasses that config (an IDE runner, a
+ * different Node flag set): `initDb()` reads the legacy pre-IndexedDB key
+ * through `localStorage`, so provide a minimal in-memory Storage when none exists.
  */
 if (typeof globalThis.localStorage === "undefined") {
   const store = new Map<string, string>();
@@ -44,8 +46,21 @@ vi.mock("@/api/_mockDb", async (importOriginal) => {
   return { ...actual, networkDelay: () => Promise.resolve() };
 });
 
+// Node's own BroadcastChannel is ref'd (it can keep a test worker alive) and
+// asynchronous; tabSync only needs the browser API's shape.
+Object.defineProperty(globalThis, "BroadcastChannel", {
+  value: FakeBroadcastChannel,
+  configurable: true,
+  writable: true,
+});
+
+// Arabic is fetched on demand in the app; tests that switch to RTL need it ready up front.
+await loadLocale("ar");
+
 // Every test starts from a fresh, isolated in-memory database — mirrors
 // what clearing localStorage did before the IndexedDB migration.
 beforeEach(() => {
+  FakeBroadcastChannel.closeAll();
+  tabSync.resetForTests();
   mockDb.resetForTests();
 });

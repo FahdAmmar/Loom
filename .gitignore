@@ -32,3 +32,6 @@ playwright-report
 
 # Local agent worktrees (duplicate checkouts)
 .kilo
+
+# Release archives
+*.zip

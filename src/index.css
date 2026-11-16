@@ -39,7 +39,11 @@
   --brand-gold: #9c6b23;
   --brand-violet: #5a46d6;
   --brand-mint: #187e5e; /* darkened from #1e9c74 for 4.5:1 text contrast (tag chip labels) */
-  --text-faint: #6d6e7b; /* darkened from #8c8d99 — original failed 4.5:1 (2.97:1) */
+  --text-faint: #666772; /* 4.5:1+ on background, secondary and white */
+  /* Brand hues as small text on their own 15% tint (tag and column chips): 4.5:1+ on every surface */
+  --brand-gold-ink: #80561a;
+  --brand-violet-ink: #503cc8;
+  --brand-mint-ink: #106347;
 }
 
 .dark {
@@ -71,7 +75,10 @@
   --brand-gold: #d9ae68;
   --brand-violet: #8b7ff0;
   --brand-mint: #4fd8a5;
-  --text-faint: #7b7c91; /* lightened from #6c6d82 — original was 3.65:1, under the 4.5:1 text threshold */
+  --text-faint: #8a8ba5; /* 4.5:1+ on the background and on card surfaces (#21243a) */
+  --brand-gold-ink: #d9ae68;
+  --brand-violet-ink: #a399f6;
+  --brand-mint-ink: #4fd8a5;
 }
 
 @theme inline {
@@ -99,6 +106,9 @@
   --color-brand-violet: var(--brand-violet);
   --color-brand-mint: var(--brand-mint);
   --color-text-faint: var(--text-faint);
+  --color-brand-gold-ink: var(--brand-gold-ink);
+  --color-brand-violet-ink: var(--brand-violet-ink);
+  --color-brand-mint-ink: var(--brand-mint-ink);
 
   --radius-sm: calc(var(--radius) - 6px);
   --radius-md: calc(var(--radius) - 2px);
@@ -139,6 +149,17 @@
 .prose-block .ProseMirror {
   outline: none;
 }
+/* The text of a block that has no editor yet (see LazyBlockText). It must lay out exactly like
+   the live editor, so these are the rules Tiptap injects for `.ProseMirror`. */
+.block-text-static {
+  position: relative;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  -webkit-font-variant-ligatures: none;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0;
+}
 .prose-block strong {
   font-weight: 650;
 }
@@ -177,6 +198,47 @@
   padding: 0.1em 0.35em;
 }
 
+/* Find in page. Every match is tinted; the current one also gets an outline and an underline,
+   so it never depends on colour alone. */
+.find-match {
+  color: inherit;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, var(--brand-gold) 30%, transparent);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.find-match-active {
+  background-color: color-mix(in srgb, var(--brand-gold) 55%, transparent);
+  outline: 2px solid var(--brand-gold);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+/* The code block draws its matches on a layer behind its own text, which stays invisible. */
+.find-layer .find-match {
+  color: transparent;
+}
+@media print {
+  .find-match {
+    background: none;
+    outline: none;
+    text-decoration: none;
+  }
+}
+@media (forced-colors: active) {
+  .find-match {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+  .find-match-active {
+    outline-color: CanvasText;
+  }
+  .find-layer .find-match {
+    color: transparent;
+  }
+}
+
 /* [[wikilink]] chip — Structure Violet is reserved for links/graph elements. */
 .page-link-chip {
   display: inline-flex;
@@ -191,6 +253,14 @@
 }
 .page-link-chip:hover {
   background-color: color-mix(in srgb, var(--brand-violet) 26%, transparent);
+}
+
+/* The link's block is gone: the chip still opens the page, and says so by looking spent. */
+.page-link-chip.page-link-chip--missing {
+  background-color: transparent;
+  color: var(--text-faint);
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -214,6 +284,21 @@
   }
   .animate-toast-in {
     animation: toast-in 0.22s ease-out;
+  }
+
+  /* The block a link just led to (see features/editor/scrollToBlock.ts). Not drawn at all under
+     reduced motion: the scroll alone shows where the link went. */
+  @keyframes block-flash {
+    from {
+      background-color: color-mix(in srgb, var(--brand-violet) 22%, transparent);
+    }
+    to {
+      background-color: transparent;
+    }
+  }
+  [data-block-id][data-flash] {
+    animation: block-flash 1.5s ease-out;
+    border-radius: 6px;
   }
 
   /* Native <dialog> open/close transitions — @starting-style + allow-discrete
@@ -377,4 +462,102 @@
 :root[data-accent="rose"].dark {
   --primary: #f08aa8;
   --primary-foreground: #2a0b16;
+}
+
+/* The read-only second pane (split view) shows a page as rendered Markdown. Tailwind's reset
+   strips heading, list and table styling, so this puts back the little that reading needs. */
+.split-article {
+  font-size: 0.95rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.split-article > * + * {
+  margin-top: 0.75rem;
+}
+.split-article h1,
+.split-article h2,
+.split-article h3,
+.split-article h4 {
+  font-weight: 650;
+  line-height: 1.3;
+}
+.split-article h1 {
+  font-size: 1.6rem;
+}
+.split-article h2 {
+  font-size: 1.3rem;
+  margin-top: 1.5rem;
+}
+.split-article h3 {
+  font-size: 1.1rem;
+  margin-top: 1.25rem;
+}
+.split-article ul,
+.split-article ol {
+  padding-inline-start: 1.4rem;
+}
+.split-article ul {
+  list-style: disc;
+}
+.split-article ol {
+  list-style: decimal;
+}
+.split-article li + li {
+  margin-top: 0.25rem;
+}
+.split-article blockquote {
+  border-inline-start: 3px solid var(--color-border);
+  padding-inline-start: 0.9rem;
+  color: var(--color-muted-foreground);
+}
+.split-article a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.split-article code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background-color: var(--color-muted);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+.split-article pre {
+  background-color: var(--color-muted);
+  border-radius: 6px;
+  padding: 0.75rem 0.9rem;
+  overflow-x: auto;
+  /* Code reads left to right even in an Arabic interface. */
+  direction: ltr;
+  text-align: left;
+}
+.split-article pre code {
+  padding: 0;
+  background: none;
+}
+.split-article table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.split-article th,
+.split-article td {
+  border: 1px solid var(--color-border);
+  padding: 0.35rem 0.6rem;
+  text-align: start;
+}
+.split-article img {
+  max-width: 100%;
+  height: auto;
+}
+.split-article hr {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+.split-article details {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 0.4rem 0.75rem;
+}
+.split-article summary {
+  cursor: pointer;
+  font-weight: 550;
 }

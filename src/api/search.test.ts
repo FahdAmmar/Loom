@@ -146,4 +146,81 @@ describe("search", () => {
     const highlighted = result.snippet?.slice(result.highlightStart, result.highlightEnd);
     expect(highlighted?.toLowerCase()).toContain("water");
   });
+
+  // Regression: search used to scan every row, including pages in the trash.
+  describe("pages in the trash", () => {
+    const trashed = { deletedAt: "2026-01-02T00:00:00.000Z" };
+
+    it("are not found by title", async () => {
+      seed([makePage({ title: "Old Roadmap", ...trashed })]);
+      expect(await search("Old Roadmap")).toEqual([]);
+    });
+
+    it("are not found by content", async () => {
+      const page = makePage({ title: "Journal", ...trashed });
+      seed(
+        [page],
+        [
+          makeBlock(
+            "paragraph",
+            { html: "Remember to water the plants." },
+            { pageId: page.id },
+          ),
+        ],
+      );
+      expect(await search("water the plants")).toEqual([]);
+    });
+
+    it("do not hide a live page that matches the same query", async () => {
+      const live = makePage({ title: "Roadmap" });
+      seed([live, makePage({ title: "Roadmap", ...trashed })]);
+
+      const results = await search("Roadmap");
+      expect(results.map((r) => r.page.id)).toEqual([live.id]);
+    });
+  });
+
+  it("returns at most 20 results", async () => {
+    seed(Array.from({ length: 30 }, (_, i) => makePage({ title: `Meeting notes ${i}` })));
+    expect(await search("Meeting notes")).toHaveLength(20);
+  });
+
+  describe("text folding", () => {
+    const body = (pageId: string, html: string) => makeBlock("paragraph", { html }, { pageId });
+
+    it("finds a word that appears late in a long paragraph", async () => {
+      const page = makePage({ title: "Journal" });
+      const html = `${"filler words ".repeat(12)}zebra appears late in this long paragraph`;
+      seed([page], [body(page.id, html)]);
+
+      const [result] = await search("zebra");
+      expect(result).toMatchObject({ matchType: "content", page: { id: page.id } });
+      expect(result.snippet?.slice(result.highlightStart, result.highlightEnd)).toBe("zebra");
+    });
+
+    it("finds Arabic text whether or not the query has diacritics", async () => {
+      const page = makePage({ title: "Diary" });
+      seed([page], [body(page.id, "ذهب الطالب إلى مَدرَسةٍ جديدة")]);
+
+      expect((await search("مدرسة"))[0]).toMatchObject({ matchType: "content" });
+    });
+
+    it("finds a ta marbuta word typed with heh, and the reverse", async () => {
+      const withTaMarbuta = makePage({ title: "مدرسة" });
+      seed([withTaMarbuta]);
+      expect((await search("مدرسه"))[0]?.page.id).toBe(withTaMarbuta.id);
+
+      const withHeh = makePage({ title: "مدرسه" });
+      seed([withHeh]);
+      expect((await search("مدرسة"))[0]?.page.id).toBe(withHeh.id);
+    });
+
+    it("highlights the original title, diacritics included", async () => {
+      const page = makePage({ title: "مَدرَسةٌ جميلة" });
+      seed([page]);
+
+      const [result] = await search("مدرسه");
+      expect(page.title.slice(result.highlightStart, result.highlightEnd)).toBe("مَدرَسةٌ");
+    });
+  });
 });

@@ -1,25 +1,19 @@
 import { Megaphone } from "lucide-react";
 
-import { BlockTextEditor } from "@/features/editor/components/BlockTextEditor";
+import { LazyBlockText } from "@/features/editor/components/LazyBlockText";
+import { TEXT_VARIANT_CLASSNAMES } from "@/features/editor/textBlockStyles";
 import type { BlockEditingHandlers } from "@/features/editor/types";
+import type { MessageKey } from "@/i18n";
+import { useT } from "@/i18n/useT";
 import type { Block, BlockType } from "@/types/entities";
 
-const VARIANT_CLASSNAMES: Partial<Record<BlockType, string>> = {
-  heading1: "text-[1.5em] font-bold",
-  heading2: "text-[1.25em] font-semibold",
-  heading3: "text-[1.125em] font-semibold",
-  quote: "italic text-muted-foreground",
-  paragraph: "",
-  callout: "",
-};
-
-const PLACEHOLDERS: Partial<Record<BlockType, string>> = {
-  paragraph: "Type '/' for commands, or just start writing…",
-  heading1: "Heading 1",
-  heading2: "Heading 2",
-  heading3: "Heading 3",
-  quote: "Quote",
-  callout: "Take note…",
+const PLACEHOLDERS: Partial<Record<BlockType, MessageKey>> = {
+  paragraph: "editor.slashHint",
+  heading1: "blockType.heading1",
+  heading2: "blockType.heading2",
+  heading3: "blockType.heading3",
+  quote: "blockType.quote",
+  callout: "editor.calloutPlaceholder",
 };
 
 interface TextBlockViewProps extends BlockEditingHandlers {
@@ -27,12 +21,14 @@ interface TextBlockViewProps extends BlockEditingHandlers {
 }
 
 export function TextBlockView({ block, ...handlers }: TextBlockViewProps) {
+  const t = useT();
+  const placeholderKey = PLACEHOLDERS[block.type];
   const editorEl = (
-    <BlockTextEditor
+    <LazyBlockText
       blockId={block.id}
       html={typeof block.content.html === "string" ? block.content.html : ""}
-      placeholder={PLACEHOLDERS[block.type]}
-      className={VARIANT_CLASSNAMES[block.type]}
+      placeholder={placeholderKey && t(placeholderKey)}
+      className={TEXT_VARIANT_CLASSNAMES[block.type]}
       blockType={block.type}
       {...handlers}
     />

@@ -7,6 +7,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useT } from "@/i18n/useT";
 
 // A small, curated set rather than a full searchable-emoji package — this
 // is a light-touch "give a page a face" feature, not an emoji keyboard, so
@@ -44,12 +45,13 @@ interface IconPickerProps {
 }
 
 export function IconPicker({ icon, onChange }: IconPickerProps) {
+  const t = useT();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={icon ? `Change page icon (currently ${icon})` : "Add a page icon"}
+          aria-label={icon ? t("icon.change", { icon }) : t("icon.add")}
           className="hover:bg-accent flex size-9 shrink-0 items-center justify-center rounded-md text-xl"
         >
           {icon ?? <Smile className="text-muted-foreground size-4.5" />}
@@ -72,7 +74,7 @@ export function IconPicker({ icon, onChange }: IconPickerProps) {
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => onChange(undefined)}>
               <X className="size-3.5" />
-              Remove icon
+              {t("icon.remove")}
             </DropdownMenuItem>
           </>
         )}

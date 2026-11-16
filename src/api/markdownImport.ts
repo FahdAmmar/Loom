@@ -5,7 +5,7 @@ import {
   extractWikilinkTitles,
   markdownToBlocks,
 } from "@/features/markdown/importMarkdown";
-import { extractPageLinkIdsFromHtml } from "@/lib/blocks";
+import { getLinkedPageIds } from "@/lib/embeds";
 import type { Block, Link, Page } from "@/types/entities";
 
 export const MAX_IMPORT_FILES = 50;
@@ -90,9 +90,13 @@ export async function importMarkdownFiles(
   }
 
   const resolveTitle = (title: string) => pageIdByTitle.get(title.trim().toLowerCase()) ?? null;
+  const resolveBlock = (pageId: string, blockId: string) => {
+    const block = db.blocks[blockId];
+    return block?.pageId === pageId ? block : null;
+  };
 
   for (const { file, page } of imported) {
-    markdownToBlocks(file.text, resolveTitle).forEach((draft, order) => {
+    markdownToBlocks(file.text, resolveTitle, resolveBlock).forEach((draft, order) => {
       const block: Block = {
         id: `block-${crypto.randomUUID()}`,
         pageId: page.id,
@@ -103,8 +107,7 @@ export async function importMarkdownFiles(
       };
       db.blocks[block.id] = block;
 
-      const html = typeof draft.content.html === "string" ? draft.content.html : "";
-      for (const targetPageId of new Set(extractPageLinkIdsFromHtml(html))) {
+      for (const targetPageId of new Set(getLinkedPageIds(block))) {
         if (targetPageId === page.id) continue;
         const link: Link = {
           id: `link-${crypto.randomUUID()}`,

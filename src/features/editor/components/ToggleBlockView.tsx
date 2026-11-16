@@ -1,8 +1,9 @@
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { BlockTextEditor } from "@/features/editor/components/BlockTextEditor";
+import { LazyBlockText } from "@/features/editor/components/LazyBlockText";
 import type { BlockEditingHandlers } from "@/features/editor/types";
+import { useT } from "@/i18n/useT";
 import { cn } from "@/lib/utils";
 import type { Block } from "@/types/entities";
 
@@ -24,13 +25,14 @@ export function ToggleBlockView({
   childrenSlot,
   ...handlers
 }: ToggleBlockViewProps) {
+  const t = useT();
   return (
     <div>
       <div className="flex items-start gap-1.5">
         <button
           type="button"
           onClick={onToggleExpand}
-          aria-label={isExpanded ? "Collapse" : "Expand"}
+          aria-label={t(isExpanded ? "common.collapse" : "common.expand")}
           aria-expanded={isExpanded}
           className="text-text-faint mt-1 flex size-5 shrink-0 items-center justify-center"
         >
@@ -41,10 +43,10 @@ export function ToggleBlockView({
             )}
           />
         </button>
-        <BlockTextEditor
+        <LazyBlockText
           blockId={block.id}
           html={typeof block.content.html === "string" ? block.content.html : ""}
-          placeholder="Toggle"
+          placeholder={t("toggle.placeholder")}
           className="font-medium"
           {...handlers}
         />
@@ -59,7 +61,7 @@ export function ToggleBlockView({
               onClick={onAddChild}
               className="text-text-faint hover:text-foreground py-1 text-sm"
             >
-              + Add content inside
+              {t("toggle.addContent")}
             </button>
           )}
         </div>

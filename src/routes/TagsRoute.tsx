@@ -8,10 +8,14 @@ import { cn } from "@/lib/utils";
 import { useTagStore } from "@/stores/useTagStore";
 import type { Page } from "@/types/entities";
 import { TAG_COLOR_CLASSES } from "@/lib/tagColors";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
+import { useT } from "@/i18n/useT";
 
 const WORKSPACE_ID = "default";
 
 function TagGallery() {
+  const t = useT();
+  useDocumentTitle(t("nav.tags"));
   const tagsById = useTagStore((s) => s.tagsById);
   const [counts, setCounts] = useState<Record<string, number>>({});
 
@@ -24,19 +28,18 @@ function TagGallery() {
   if (tags.length === 0) {
     return (
       <EmptyState
+        as="h1"
         icon={<TagIcon className="size-5" />}
-        title="No tags yet"
-        description="Add a tag to any page from its header, and it'll show up here."
+        title={t("tags.emptyTitle")}
+        description={t("tags.emptyDescription")}
       />
     );
   }
 
   return (
     <div className="mx-auto max-w-2xl px-6 py-10">
-      <h1 className="text-xl font-semibold">Tags</h1>
-      <p className="text-muted-foreground mt-1 text-sm">
-        Every tag in this workspace, and how many pages use it.
-      </p>
+      <h1 className="text-xl font-semibold">{t("nav.tags")}</h1>
+      <p className="text-muted-foreground mt-1 text-sm">{t("tags.intro")}</p>
       <div className="mt-6 flex flex-wrap gap-2">
         {tags.map((tag) => (
           <Link
@@ -58,9 +61,11 @@ function TagGallery() {
 }
 
 function TagPages({ tagId }: { tagId: string }) {
+  const t = useT();
   const tagsById = useTagStore((s) => s.tagsById);
   const [pages, setPages] = useState<Page[] | null>(null);
   const tag = tagsById[tagId];
+  useDocumentTitle(tag ? tag.name : t("tags.missingTitle"));
 
   useEffect(() => {
     setPages(null);
@@ -70,16 +75,17 @@ function TagPages({ tagId }: { tagId: string }) {
   if (!tag) {
     return (
       <EmptyState
+        as="h1"
         icon={<TagIcon className="size-5" />}
-        title="This tag doesn't exist"
-        description="It may have been deleted."
+        title={t("tags.missingTitle")}
+        description={t("tags.missingDescription")}
         action={
           <Link
             viewTransition
             to={`/w/${WORKSPACE_ID}/tags`}
             className="text-primary mt-2 text-sm font-medium hover:underline"
           >
-            Back to tags
+            {t("tags.backToTags")}
           </Link>
         }
       />
@@ -93,7 +99,7 @@ function TagPages({ tagId }: { tagId: string }) {
         to={`/w/${WORKSPACE_ID}/tags`}
         className="text-muted-foreground text-sm hover:underline"
       >
-        ← All tags
+        {t("tags.allTags")}
       </Link>
       <h1 className="mt-2 flex items-center gap-2 text-xl font-semibold">
         <span className={cn("rounded-full px-3 py-1 text-base", TAG_COLOR_CLASSES[tag.color])}>
@@ -108,7 +114,7 @@ function TagPages({ tagId }: { tagId: string }) {
           ))}
         </div>
       ) : pages.length === 0 ? (
-        <p className="text-muted-foreground mt-6 text-sm">No pages have this tag yet.</p>
+        <p className="text-muted-foreground mt-6 text-sm">{t("tags.noPages")}</p>
       ) : (
         <ul className="mt-6 flex flex-col gap-1">
           {pages.map((page) => (

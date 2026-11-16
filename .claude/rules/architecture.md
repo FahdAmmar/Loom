@@ -18,10 +18,12 @@ Zustand stores (`src/stores/`, one `use<Name>Store.ts` per concern — e.g. `use
 
 `src/features/<name>/` owns its components and a `README.md` saying what's implemented, what's a deliberate placeholder, and what got reconsidered mid-build. Put new feature UI there, not in `src/components/` — that folder is for things genuinely shared across more than one feature (e.g. `EmptyState`).
 
+Not to be confused with `.claude/features/`, which holds the _specs_ of features that are not built yet. Once a feature is built, its spec is deleted and its code lives in `src/features/` (`.claude/rules/features-workflow.md`).
+
 ## Persistence goes through `src/api/` only
 
 See `.claude/rules/api-conventions.md`.
 
 ## No real backend, on purpose
 
-Every layer is written as if a real backend existed. `api/pages.ts`, `api/blocks.ts`, `api/links.ts`, etc. expose plain `async` functions shaped like a real REST call, backed by a small JSON "database" in `localStorage` (`api/_mockDb.ts`) with a simulated network delay so loading states get exercised honestly. When a real backend exists, only those `api/*.ts` files should need to change — nothing else in the app should know the difference. Don't special-case the mock elsewhere in the app to "skip" the delay or the async shape.
+Every layer is written as if a real backend existed. `api/pages.ts`, `api/blocks.ts`, `api/links.ts`, etc. expose plain `async` functions shaped like a real REST call, backed by a small JSON "database" in `localStorage` (`api/_mockDb.ts`) with a simulated network delay in development (a production build has no server to wait for and answers at once) so loading states get exercised honestly. When a real backend exists, only those `api/*.ts` files should need to change — nothing else in the app should know the difference. Don't special-case the mock elsewhere in the app to "skip" the delay or the async shape. Adding an actual backend is out of scope for now (`.claude/rules/frontend-only.md`).

@@ -86,7 +86,7 @@ export function DailyNotesList({ onNavigate }: { onNavigate?: () => void }) {
       )}
 
       {dailyNotes.length > 0 && (
-        <nav className="flex flex-col gap-0.5 px-1">
+        <nav aria-label={t("daily.title")} className="flex flex-col gap-0.5 px-1">
           {dailyNotes.map((page) => (
             <NavLink
               viewTransition
@@ -101,7 +101,9 @@ export function DailyNotesList({ onNavigate }: { onNavigate?: () => void }) {
               }
             >
               <CalendarDays className="text-brand-mint size-3.5 shrink-0" />
-              <span className="truncate">{page.title}</span>
+              <span dir="auto" className="truncate">
+                {page.title}
+              </span>
             </NavLink>
           ))}
         </nav>

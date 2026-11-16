@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
+import { useT } from "@/i18n/useT";
+import type { MessageKey } from "@/i18n";
 import {
   deleteLine,
   extendMerge,
@@ -34,8 +36,10 @@ interface TableBlockViewProps {
 }
 
 interface ToolbarAction {
-  label: string;
+  label: MessageKey;
   icon: LucideIcon;
+  /** Arrows that point along the row flip in right-to-left layouts, like the table does. */
+  mirrorInRtl?: boolean;
   run: () => void;
   disabled?: boolean;
   destructive?: boolean;
@@ -44,6 +48,7 @@ interface ToolbarAction {
 const KEYBOARD_RESIZE_STEP = 16;
 
 export function TableBlockView({ table, onChange }: TableBlockViewProps) {
+  const t = useT();
   const tableRef = useRef<HTMLTableElement>(null);
   const isRtl = useSettingsStore((s) => s.direction === "rtl");
   // Which cell the toolbar acts on — the last one focused. Kept in state
@@ -77,22 +82,22 @@ export function TableBlockView({ table, onChange }: TableBlockViewProps) {
   const mergeRight = extendMerge(table, row, col, "right");
   const mergeDown = extendMerge(table, row, col, "down");
 
-  const groups: { label: string; actions: ToolbarAction[] }[] = [
+  const groups: { label: MessageKey; actions: ToolbarAction[] }[] = [
     {
-      label: "Rows",
+      label: "table.rows",
       actions: [
         {
-          label: "Insert row above",
+          label: "table.insertRowAbove",
           icon: ArrowUpToLine,
           run: () => apply(insertLine(table, "row", rowStart)),
         },
         {
-          label: "Insert row below",
+          label: "table.insertRowBelow",
           icon: ArrowDownToLine,
           run: () => apply(insertLine(table, "row", rowEnd)),
         },
         {
-          label: "Delete row",
+          label: "table.deleteRow",
           icon: Trash2,
           run: () => apply(deleteLine(table, "row", row)),
           disabled: rowCount <= 1,
@@ -101,20 +106,22 @@ export function TableBlockView({ table, onChange }: TableBlockViewProps) {
       ],
     },
     {
-      label: "Columns",
+      label: "table.columns",
       actions: [
         {
-          label: "Insert column left",
+          label: "table.insertColumnLeft",
           icon: ArrowLeftToLine,
+          mirrorInRtl: true,
           run: () => apply(insertLine(table, "col", colStart)),
         },
         {
-          label: "Insert column right",
+          label: "table.insertColumnRight",
           icon: ArrowRightToLine,
+          mirrorInRtl: true,
           run: () => apply(insertLine(table, "col", colEnd)),
         },
         {
-          label: "Delete column",
+          label: "table.deleteColumn",
           icon: Trash2,
           run: () => apply(deleteLine(table, "col", col)),
           disabled: columnCount <= 1,
@@ -123,22 +130,22 @@ export function TableBlockView({ table, onChange }: TableBlockViewProps) {
       ],
     },
     {
-      label: "Cells",
+      label: "table.cells",
       actions: [
         {
-          label: "Merge with cell to the right",
+          label: "table.mergeRight",
           icon: Columns2,
           run: () => apply(mergeRight),
           disabled: mergeRight === null,
         },
         {
-          label: "Merge with cell below",
+          label: "table.mergeDown",
           icon: Rows2,
           run: () => apply(mergeDown),
           disabled: mergeDown === null,
         },
         {
-          label: "Split merged cell",
+          label: "table.splitCell",
           icon: SplitSquareHorizontal,
           run: () => apply(unmergeCell(table, row, col)),
           disabled: !activeMerge,
@@ -200,29 +207,31 @@ export function TableBlockView({ table, onChange }: TableBlockViewProps) {
     <div className="group/table flex flex-col gap-1">
       <div
         role="toolbar"
-        aria-label="Table tools"
+        aria-label={t("table.tools")}
         className="flex flex-wrap items-center gap-x-3 gap-y-1 ps-6 opacity-0 transition-opacity group-focus-within/table:opacity-100 group-hover/table:opacity-100"
       >
         {groups.map((group) => (
           <fieldset key={group.label} className="m-0 flex min-w-0 gap-0.5 border-0 p-0">
-            <legend className="sr-only">{group.label}</legend>
-            {group.actions.map(({ label, icon: Icon, run, disabled, destructive }) => (
-              <button
-                key={label}
-                type="button"
-                onClick={run}
-                disabled={disabled}
-                aria-label={label}
-                title={label}
-                className={cn(
-                  "text-muted-foreground flex size-6 items-center justify-center rounded",
-                  "hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
-                  destructive && "hover:text-destructive",
-                )}
-              >
-                <Icon className="size-3.5" />
-              </button>
-            ))}
+            <legend className="sr-only">{t(group.label)}</legend>
+            {group.actions.map(
+              ({ label, icon: Icon, run, disabled, destructive, mirrorInRtl }) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={run}
+                  disabled={disabled}
+                  aria-label={t(label)}
+                  title={t(label)}
+                  className={cn(
+                    "text-muted-foreground flex size-6 items-center justify-center rounded",
+                    "hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
+                    destructive && "hover:text-destructive",
+                  )}
+                >
+                  <Icon className={cn("size-3.5", mirrorInRtl && "rtl:-scale-x-100")} />
+                </button>
+              ),
+            )}
           </fieldset>
         ))}
       </div>
@@ -270,7 +279,10 @@ export function TableBlockView({ table, onChange }: TableBlockViewProps) {
                             onChange(setCell(table, rowIndex, colIndex, e.target.value))
                           }
                           onFocus={() => setActive({ row: rowIndex, col: colIndex })}
-                          aria-label={`Row ${rowIndex + 1}, column ${colIndex + 1}`}
+                          aria-label={t("table.cellLabel", {
+                            row: rowIndex + 1,
+                            column: colIndex + 1,
+                          })}
                           dir="auto"
                           className="focus-visible:bg-accent w-full min-w-16 bg-transparent px-2 py-1.5 outline-none"
                         />
@@ -278,8 +290,8 @@ export function TableBlockView({ table, onChange }: TableBlockViewProps) {
                           type="button"
                           onPointerDown={(e) => startResize(e, lastCol)}
                           onKeyDown={(e) => handleResizeKey(e, lastCol)}
-                          aria-label={`Resize column ${lastCol + 1} (drag, or use the left and right arrow keys)`}
-                          className="hover:bg-primary/40 focus-visible:bg-primary/60 absolute -end-1 top-0 z-10 h-full w-2 cursor-col-resize touch-none outline-none"
+                          aria-label={t("table.resizeColumn", { column: lastCol + 1 })}
+                          className="hover:after:bg-primary/40 focus-visible:after:bg-primary/60 absolute -end-3 top-0 z-10 h-full w-6 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:start-[calc(50%-1px)] after:w-0.5"
                         />
                       </td>
                     );
@@ -294,14 +306,14 @@ export function TableBlockView({ table, onChange }: TableBlockViewProps) {
             className="border-border text-text-faint hover:text-foreground flex w-full items-center justify-center gap-1.5 border-t py-1.5 text-xs"
           >
             <Plus className="size-3.5" />
-            Add row
+            {t("table.addRow")}
           </button>
         </div>
         <button
           type="button"
           onClick={() => onChange(insertLine(table, "col", columnCount))}
-          aria-label="Add column"
-          title="Add column"
+          aria-label={t("table.addColumn")}
+          title={t("table.addColumn")}
           className="text-text-faint hover:text-foreground hover:bg-accent flex w-6 shrink-0 items-center justify-center rounded"
         >
           <Plus className="size-3.5" />

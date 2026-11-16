@@ -9,10 +9,14 @@ import { EmptyState } from "@/components/EmptyState";
 import { TemplatePreview } from "@/features/templates/components/TemplatePreview";
 import { usePageStore } from "@/stores/usePageStore";
 import type { Template } from "@/types/entities";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
+import { useT } from "@/i18n/useT";
 
 const WORKSPACE_ID = "default";
 
 export function TemplatesRoute() {
+  const t = useT();
+  useDocumentTitle(t("nav.templates"));
   const navigate = useNavigate();
   const addPage = usePageStore((s) => s.addPage);
   const [templates, setTemplates] = useState<Template[] | null>(null);
@@ -33,7 +37,7 @@ export function TemplatesRoute() {
 
   async function handleDelete(templateId: string) {
     await templatesApi.deleteTemplate(templateId);
-    setTemplates((prev) => prev?.filter((t) => t.id !== templateId) ?? null);
+    setTemplates((prev) => prev?.filter((item) => item.id !== templateId) ?? null);
   }
 
   async function handleLoadStarterContent() {
@@ -62,12 +66,10 @@ export function TemplatesRoute() {
   if (templates.length === 0) {
     return (
       <EmptyState
+        as="h1"
         icon={<FileStack className="size-5" />}
-        title="No templates yet"
-        description={
-          'Save any page as a template from its "···" menu and it shows up here — or load ' +
-          "the eight built-in starter templates now."
-        }
+        title={t("templates.emptyTitle")}
+        description={t("templates.emptyDescription")}
         action={
           <Button size="sm" className="mt-2" onClick={handleLoadStarterContent}>
             {isResetting ? (
@@ -75,7 +77,7 @@ export function TemplatesRoute() {
             ) : (
               <RotateCcw className="size-3.5" />
             )}
-            Load starter templates
+            {t("templates.loadStarter")}
           </Button>
         }
       />
@@ -84,10 +86,8 @@ export function TemplatesRoute() {
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-10">
-      <h1 className="text-xl font-semibold">Templates</h1>
-      <p className="text-muted-foreground mt-1 text-sm">
-        Browse and pick one to start a new page pre-filled with it.
-      </p>
+      <h1 className="text-xl font-semibold">{t("nav.templates")}</h1>
+      <p className="text-muted-foreground mt-1 text-sm">{t("templates.intro")}</p>
       <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
         {templates.map((template) => (
           <div key={template.id} className="group relative">
@@ -100,13 +100,15 @@ export function TemplatesRoute() {
                 <TemplatePreview template={template} />
                 <div className="bg-foreground/0 group-hover:bg-foreground/5 absolute inset-0 flex items-center justify-center transition-colors">
                   <span className="bg-primary text-primary-foreground rounded-full px-3 py-1 text-xs font-medium opacity-0 shadow-sm transition-opacity group-hover:opacity-100">
-                    Use template
+                    {t("templates.use")}
                   </span>
                 </div>
               </div>
               <p className="mt-2 truncate text-sm font-medium">{template.name}</p>
               <p className="text-text-faint text-xs">
-                {template.blocks.length} block{template.blocks.length === 1 ? "" : "s"}
+                {template.blocks.length === 1
+                  ? t("templates.blockCountOne")
+                  : t("templates.blockCount", { count: template.blocks.length })}
               </p>
             </button>
             <button
@@ -115,7 +117,7 @@ export function TemplatesRoute() {
                 e.stopPropagation();
                 handleDelete(template.id);
               }}
-              aria-label={`Delete template ${template.name}`}
+              aria-label={t("templates.delete", { name: template.name })}
               className="bg-background/90 text-muted-foreground hover:text-destructive absolute end-2 top-2 flex size-7 items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
             >
               <Trash2 className="size-3.5" />

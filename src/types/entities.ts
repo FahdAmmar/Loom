@@ -30,6 +30,9 @@ export interface Page {
   /** Key of a built-in cover preset (see `lib/covers.ts`), never an image payload. */
   cover?: string;
   isFavorite: boolean;
+  /** Other names the page answers to in search, `[[` suggestions and unlinked
+   * mentions. Optional, so pages saved before aliases existed need no migration. */
+  aliases?: string[];
   /** Set only on auto-created daily notes, as a "YYYY-MM-DD" local-date key.
    * A regular page created by hand never has this. */
   dailyNoteDate?: string;
@@ -61,7 +64,9 @@ export type BlockType =
   | "file"
   | "embed"
   | "math"
-  | "database";
+  | "toc"
+  | "database"
+  | "pageEmbed";
 
 export interface Block {
   id: string;
@@ -108,15 +113,17 @@ export interface PageTag {
   tagId: Tag["id"];
 }
 
-export type PagePropertyType = "text" | "number" | "date" | "select" | "checkbox";
+export type PagePropertyType =
+  "text" | "number" | "date" | "select" | "multiSelect" | "url" | "relation" | "checkbox";
 
 export interface PageProperty {
   id: string;
   pageId: Page["id"];
   key: string;
   type: PagePropertyType;
-  value: string | number | boolean | null;
-  /** Choices for a `select` property. Unset → the shared preset list (see `lib/properties.ts`), which is what every select property had before options existed. */
+  /** A `multiSelect` holds the chosen options as a list and a `relation` the ids of the pages it points at; an empty choice is stored as `null`, never `[]`. */
+  value: string | number | boolean | string[] | null;
+  /** Choices for a `select` or `multiSelect` property. Unset → the shared preset list (see `lib/properties.ts`), which is what every select property had before options existed. */
   options?: string[];
 }
 
@@ -129,6 +136,8 @@ export interface Link {
   sourcePageId: Page["id"];
   targetPageId: Page["id"];
   sourceBlockId?: Block["id"];
+  /** Set instead of `sourceBlockId` when the edge comes from a `relation` property of the source page. */
+  sourcePropertyId?: PageProperty["id"];
 }
 
 /**

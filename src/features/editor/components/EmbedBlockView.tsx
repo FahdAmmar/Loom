@@ -2,6 +2,7 @@ import { Pencil, PlaySquare } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n/useT";
 import { extractYouTubeVideoId, youtubeEmbedUrl } from "@/lib/youtube";
 
 interface EmbedBlockViewProps {
@@ -11,6 +12,7 @@ interface EmbedBlockViewProps {
 }
 
 export function EmbedBlockView({ url, onChange, onBackspaceEmpty }: EmbedBlockViewProps) {
+  const t = useT();
   const [isEditing, setEditing] = useState(url === "");
   const [draftUrl, setDraftUrl] = useState(url);
   const videoId = extractYouTubeVideoId(url);
@@ -29,7 +31,7 @@ export function EmbedBlockView({ url, onChange, onBackspaceEmpty }: EmbedBlockVi
       <div className="border-border flex flex-col gap-3 rounded-md border border-dashed p-4">
         <div className="text-muted-foreground flex items-center gap-2 text-sm">
           <PlaySquare className="size-4" />
-          Embed a YouTube video
+          {t("embed.title")}
         </div>
 
         <input
@@ -43,11 +45,9 @@ export function EmbedBlockView({ url, onChange, onBackspaceEmpty }: EmbedBlockVi
           aria-invalid={draftIsInvalid}
           className="border-border focus-visible:border-ring aria-invalid:border-destructive rounded-md border bg-transparent px-2.5 py-1.5 text-sm outline-none"
         />
-        {draftIsInvalid && (
-          <p className="text-destructive text-xs">Couldn't recognize that as a YouTube link.</p>
-        )}
+        {draftIsInvalid && <p className="text-destructive text-xs">{t("embed.invalid")}</p>}
         <Button size="sm" className="self-start" onClick={commit} disabled={!draftUrl.trim()}>
-          Embed video
+          {t("embed.confirm")}
         </Button>
       </div>
     );
@@ -58,7 +58,7 @@ export function EmbedBlockView({ url, onChange, onBackspaceEmpty }: EmbedBlockVi
       {videoId ? (
         <iframe
           src={youtubeEmbedUrl(videoId)}
-          title="Embedded YouTube video"
+          title={t("embed.frameTitle")}
           className="aspect-video w-full rounded-md"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
           allowFullScreen
@@ -76,7 +76,7 @@ export function EmbedBlockView({ url, onChange, onBackspaceEmpty }: EmbedBlockVi
         />
       ) : (
         <div className="border-border bg-muted text-muted-foreground flex aspect-video w-full items-center justify-center rounded-md border border-dashed text-sm">
-          Couldn't recognize that as a YouTube link.
+          {t("embed.invalid")}
         </div>
       )}
       <button
@@ -85,7 +85,7 @@ export function EmbedBlockView({ url, onChange, onBackspaceEmpty }: EmbedBlockVi
           setDraftUrl(url);
           setEditing(true);
         }}
-        aria-label="Edit embed"
+        aria-label={t("embed.edit")}
         className="bg-background/90 text-muted-foreground absolute end-2 top-2 flex size-8 items-center justify-center rounded-md opacity-0 group-hover:opacity-100"
       >
         <Pencil className="size-3.5" />

@@ -20,11 +20,18 @@ import { PageTreeSkeleton } from "@/features/pages/components/PageTreeSkeleton";
 import { buildPageTree, flattenVisibleTree, getDescendantIds } from "@/lib/tree";
 import { usePageStore } from "@/stores/usePageStore";
 import { useSidebarStore } from "@/stores/useSidebarStore";
+import { useT } from "@/i18n/useT";
 import type { DragEndEvent } from "@dnd-kit/core";
 
 const WORKSPACE_ID = "default";
 
+// Module-level so the sensors keep their identity: new option objects on every render make
+// dnd-kit rebuild its context and re-render every sortable item.
+const POINTER_SENSOR_OPTIONS = { activationConstraint: { distance: 8 } };
+const KEYBOARD_SENSOR_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates };
+
 export function PageTree({ onNavigate }: { onNavigate?: () => void }) {
+  const t = useT();
   const navigate = useNavigate();
   const pagesById = usePageStore((s) => s.pagesById);
   const isLoading = usePageStore((s) => s.isLoading);
@@ -49,8 +56,8 @@ export function PageTree({ onNavigate }: { onNavigate?: () => void }) {
   // keyboard-only user can reorder a page among its current siblings, but
   // re-parenting it (nesting under a different page) still needs a pointer.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(PointerSensor, POINTER_SENSOR_OPTIONS),
+    useSensor(KeyboardSensor, KEYBOARD_SENSOR_OPTIONS),
   );
 
   async function handleNewPage() {
@@ -133,14 +140,14 @@ export function PageTree({ onNavigate }: { onNavigate?: () => void }) {
     <div className="flex flex-1 flex-col gap-1">
       <div className="flex items-center justify-between px-3">
         <span className="text-text-faint text-xs font-medium tracking-wide uppercase">
-          Workspace
+          {t("nav.workspace")}
         </span>
         <button
           type="button"
           onClick={handleNewPage}
           className="text-muted-foreground hover:bg-accent hover:text-accent-foreground flex size-6 items-center justify-center rounded"
-          aria-label="New page"
-          title="New page"
+          aria-label={t("page.new")}
+          title={t("page.new")}
         >
           <Plus className="size-3.5" />
         </button>
@@ -156,11 +163,11 @@ export function PageTree({ onNavigate }: { onNavigate?: () => void }) {
             onClick={() => loadPages(WORKSPACE_ID)}
             className="text-primary text-xs font-medium hover:underline"
           >
-            Retry
+            {t("common.retry")}
           </button>
         </div>
       ) : flat.length === 0 ? (
-        <p className="text-text-faint px-3 py-1 text-sm">No pages yet.</p>
+        <p className="text-text-faint px-3 py-1 text-sm">{t("tree.empty")}</p>
       ) : (
         <div className="px-1">
           <DndContext

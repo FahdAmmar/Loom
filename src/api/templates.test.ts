@@ -44,6 +44,58 @@ describe("createTemplateFromPage", () => {
   });
 });
 
+describe("createTemplateFromPage — task dates", () => {
+  it("drops due dates but keeps priority, text and checked state", async () => {
+    const page = await pagesApi.createPage({ workspaceId: WORKSPACE_ID, parentId: null });
+    await blocksApi.createBlock({
+      pageId: page.id,
+      type: "checklist",
+      content: { html: "Send report", checked: true, due: "2026-12-01", priority: 1 },
+    });
+
+    const template = await templatesApi.createTemplateFromPage(page.id, WORKSPACE_ID, "Weekly");
+
+    expect(template.blocks[0].content).toEqual({
+      html: "Send report",
+      checked: true,
+      priority: 1,
+    });
+  });
+
+  it("does not touch the page the template was made from", async () => {
+    const page = await pagesApi.createPage({ workspaceId: WORKSPACE_ID, parentId: null });
+    const item = await blocksApi.createBlock({
+      pageId: page.id,
+      type: "checklist",
+      content: { html: "Send report", due: "2026-12-01" },
+    });
+
+    await templatesApi.createTemplateFromPage(page.id, WORKSPACE_ID, "Weekly");
+
+    const blocks = await blocksApi.listBlocks(page.id);
+    expect(blocks.find((b) => b.id === item.id)?.content.due).toBe("2026-12-01");
+  });
+
+  it("keeps the due date of a checklist item nested inside a toggle out of the template too", async () => {
+    const page = await pagesApi.createPage({ workspaceId: WORKSPACE_ID, parentId: null });
+    const toggle = await blocksApi.createBlock({
+      pageId: page.id,
+      type: "toggle",
+      content: { html: "Steps" },
+    });
+    await blocksApi.createBlock({
+      pageId: page.id,
+      type: "checklist",
+      content: { html: "Nested", due: "2026-12-01" },
+      parentBlockId: toggle.id,
+    });
+
+    const template = await templatesApi.createTemplateFromPage(page.id, WORKSPACE_ID, "Nested");
+
+    expect(template.blocks[0].children[0].content).toEqual({ html: "Nested" });
+  });
+});
+
 describe("createPageFromTemplate", () => {
   it("re-instantiates nested blocks with fresh ids and correct parentBlockId links", async () => {
     const sourcePage = await pagesApi.createPage({ workspaceId: WORKSPACE_ID, parentId: null });

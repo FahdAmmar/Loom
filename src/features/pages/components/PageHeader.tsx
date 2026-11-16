@@ -6,7 +6,9 @@ import { UndoRedoButtons } from "@/features/editor/components/UndoRedoButtons";
 import { CoverPicker } from "@/features/pages/components/CoverPicker";
 import { IconPicker } from "@/features/pages/components/IconPicker";
 import { PageActionsMenu } from "@/features/pages/components/PageActionsMenu";
+import { PageStats } from "@/features/pages/components/PageStats";
 import { PageStyleButton } from "@/features/pages/components/PageStyleDialog";
+import { PageAliases } from "@/features/pages/components/PageAliases";
 import { PageProperties } from "@/features/pages/components/PageProperties";
 import { PageTags } from "@/features/pages/components/PageTags";
 import { usePageLayout } from "@/hooks/usePageLayout";
@@ -15,20 +17,27 @@ import { getAncestors } from "@/lib/tree";
 import { usePageStore } from "@/stores/usePageStore";
 import { useEditorStore } from "@/stores/useEditorStore";
 import type { Page } from "@/types/entities";
+import { useT } from "@/i18n/useT";
 
 const WORKSPACE_ID = "default";
 
 function SaveStatusIndicator() {
+  const t = useT();
   const saveStatus = useEditorStore((s) => s.saveStatus);
   if (saveStatus === "idle") return null;
   return (
     <output className="text-text-faint shrink-0 text-xs print:hidden">
-      {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : "Couldn't save"}
+      {saveStatus === "saving"
+        ? t("save.saving")
+        : saveStatus === "saved"
+          ? t("save.saved")
+          : t("save.failed")}
     </output>
   );
 }
 
 export function PageHeader({ page }: { page: Page }) {
+  const t = useT();
   const navigate = useNavigate();
   const pagesById = usePageStore((s) => s.pagesById);
   const renamePage = usePageStore((s) => s.renamePage);
@@ -60,11 +69,11 @@ export function PageHeader({ page }: { page: Page }) {
       <div className="px-6 py-4">
         <div className={`mx-auto ${widthClass} ${fontClass}`}>
           <nav
-            aria-label="Breadcrumb"
+            aria-label={t("breadcrumb.label")}
             className="text-muted-foreground flex flex-wrap items-center gap-1 text-sm"
           >
             <Link viewTransition to={`/w/${WORKSPACE_ID}`} className="hover:text-foreground">
-              Workspace
+              {t("home.title")}
             </Link>
             {ancestors.map((ancestor) => (
               <span key={ancestor.id} className="flex items-center gap-1">
@@ -80,36 +89,43 @@ export function PageHeader({ page }: { page: Page }) {
             ))}
           </nav>
 
-          <div className="mt-2 flex items-center gap-2">
-            <IconPicker icon={page.icon} onChange={(icon) => setPageIcon(page.id, icon)} />
-            <input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              onBlur={commitTitle}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") e.currentTarget.blur();
-              }}
-              aria-label="Page title"
-              dir="auto"
-              placeholder="Untitled"
-              className="text-foreground focus-visible:bg-accent -mx-1 min-w-0 flex-1 rounded-md bg-transparent px-1 text-2xl font-semibold outline-none"
-            />
-            <SaveStatusIndicator />
-            <UndoRedoButtons />
-            <CoverPicker
-              cover={page.cover}
-              onChange={(cover) => setPageCover(page.id, cover)}
-            />
-            <PageStyleButton pageId={page.id} />
-            <PageActionsMenu
-              pageId={page.id}
-              pageTitle={page.title}
-              onDeleted={() => navigate(`/w/${WORKSPACE_ID}`, { viewTransition: true })}
-              triggerClassName="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground print:hidden"
-            />
+          {/* On a narrow screen the actions wrap under the title instead of squeezing it. */}
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <div className="flex min-w-0 flex-1 basis-60 items-center gap-2">
+              <IconPicker icon={page.icon} onChange={(icon) => setPageIcon(page.id, icon)} />
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                onBlur={commitTitle}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+                aria-label={t("page.titleLabel")}
+                dir="auto"
+                placeholder={t("common.untitled")}
+                className="text-foreground focus-visible:bg-accent -mx-1 min-w-0 flex-1 rounded-md bg-transparent px-1 text-2xl font-semibold outline-none"
+              />
+            </div>
+            <div className="ms-auto flex shrink-0 items-center gap-2">
+              <SaveStatusIndicator />
+              <UndoRedoButtons />
+              <CoverPicker
+                cover={page.cover}
+                onChange={(cover) => setPageCover(page.id, cover)}
+              />
+              <PageStyleButton pageId={page.id} />
+              <PageActionsMenu
+                pageId={page.id}
+                pageTitle={page.title}
+                onDeleted={() => navigate(`/w/${WORKSPACE_ID}`, { viewTransition: true })}
+                triggerClassName="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground print:hidden"
+              />
+            </div>
           </div>
 
+          <PageStats pageId={page.id} />
           <PageTags pageId={page.id} />
+          <PageAliases page={page} />
           <PageProperties pageId={page.id} />
         </div>
       </div>

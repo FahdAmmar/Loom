@@ -10,6 +10,8 @@ interface PageState {
   pagesById: Record<string, Page>;
   currentPageId: Page["id"] | null;
   isLoading: boolean;
+  /** True once a load has finished; before that an empty `pagesById` means "not known yet". */
+  hasLoaded: boolean;
   error: string | null;
   /** Persisted across sessions — client-side only, never round-trips through the API. */
   recentPageIds: Page["id"][];
@@ -20,12 +22,17 @@ interface PageState {
    * template) into the cache — createPage already does this itself, this
    * is for callers that can't go through createPage. */
   addPage: (page: Page) => void;
-  /** Drag-and-drop reorder/re-parent — see api/pages.ts movePage for the semantics. */
-  movePage: (id: string, newParentId: string | null, newIndex: number) => Promise<void>;
+  /**
+   * Drag-and-drop reorder/re-parent — see api/pages.ts movePage for the semantics. Resolves to
+   * whether the move was saved (a rejected move is rolled back, not thrown).
+   */
+  movePage: (id: string, newParentId: string | null, newIndex: number) => Promise<boolean>;
   duplicatePage: (id: string) => Promise<Page>;
   renamePage: (id: string, title: string) => Promise<void>;
   setPageIcon: (id: string, icon: string | undefined) => Promise<void>;
   setPageCover: (id: string, cover: string | undefined) => Promise<void>;
+  /** `aliases` must already be valid (`normalizeAliases`); the API rejects anything else. */
+  setPageAliases: (id: string, aliases: string[]) => Promise<void>;
   toggleFavorite: (id: string) => Promise<void>;
   deletePage: (id: string) => Promise<pagesApi.PageDeletionSnapshot>;
   /** Brings a page (and its descendants) back out of the trash. */
@@ -41,6 +48,7 @@ export const usePageStore = create<PageState>()(
       pagesById: {},
       currentPageId: null,
       isLoading: false,
+      hasLoaded: false,
       error: null,
       recentPageIds: [],
 
@@ -49,7 +57,7 @@ export const usePageStore = create<PageState>()(
         try {
           const pages = await pagesApi.listPages(workspaceId);
           const pagesById = Object.fromEntries(pages.map((p) => [p.id, p]));
-          set({ pagesById, isLoading: false });
+          set({ pagesById, isLoading: false, hasLoaded: true });
         } catch {
           set({ isLoading: false, error: "Couldn't load your pages. Try refreshing." });
         }
@@ -72,11 +80,13 @@ export const usePageStore = create<PageState>()(
             for (const page of updated) next[page.id] = page;
             return { pagesById: next };
           });
+          return true;
         } catch {
           // The API validates against cycles/self-nesting and can reject a
           // drop — restore exactly what was there before the optimistic UI
           // (dnd-kit) already showed the new position.
           set({ pagesById: previous });
+          return false;
         }
       },
 
@@ -122,6 +132,18 @@ export const usePageStore = create<PageState>()(
         set((s) => ({ pagesById: { ...s.pagesById, [id]: { ...previous, cover } } }));
         try {
           const updated = await pagesApi.updatePageCover(id, cover);
+          set((s) => ({ pagesById: { ...s.pagesById, [id]: updated } }));
+        } catch {
+          set((s) => ({ pagesById: { ...s.pagesById, [id]: previous } }));
+        }
+      },
+
+      setPageAliases: async (id, aliases) => {
+        const previous = get().pagesById[id];
+        if (!previous) return;
+        set((s) => ({ pagesById: { ...s.pagesById, [id]: { ...previous, aliases } } }));
+        try {
+          const updated = await pagesApi.setPageAliases(id, aliases);
           set((s) => ({ pagesById: { ...s.pagesById, [id]: updated } }));
         } catch {
           set((s) => ({ pagesById: { ...s.pagesById, [id]: previous } }));

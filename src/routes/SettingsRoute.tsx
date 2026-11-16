@@ -18,14 +18,17 @@ import {
 
 import * as backupApi from "@/api/backup";
 import type { WorkspaceExport } from "@/api/backup";
+import { parseWorkspaceExport } from "@/api/backupSchema";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { downloadWorkspaceBackup } from "@/hooks/useBackupDownload";
 import { useInstallPrompt } from "@/hooks/useInstallPrompt";
 import { useTheme } from "@/hooks/useTheme";
-import type { MessageKey } from "@/i18n";
+import { isLocaleLoaded, loadLocale, localeFromDirection, type MessageKey } from "@/i18n";
 import { StorageStatus } from "@/features/settings/components/StorageStatus";
 import { MarkdownTransfer } from "@/features/settings/components/MarkdownTransfer";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useT } from "@/i18n/useT";
 import { useToast } from "@/hooks/useToast";
 import { useOnboardingStore } from "@/stores/useOnboardingStore";
@@ -70,19 +73,9 @@ const LANGUAGE_OPTIONS: { value: UiDirection; label: string; icon: typeof Pilcro
   { value: "rtl", label: "العربية", icon: PilcrowLeft },
 ];
 
-/** Filesystem-safe stand-in for a workspace name in a download filename. */
-function slugify(name: string): string {
-  return (
-    name
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "workspace"
-  );
-}
-
 export function SettingsRoute() {
   const t = useT();
+  useDocumentTitle(t("nav.settings"));
   const { theme, setTheme } = useTheme();
   const { toast } = useToast();
   const editorWidth = useSettingsStore((s) => s.editorWidth);
@@ -104,15 +97,7 @@ export function SettingsRoute() {
   async function handleExport() {
     setExporting(true);
     try {
-      const data = await backupApi.exportWorkspace(WORKSPACE_ID);
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `loom-${slugify(data.workspace.name)}-${data.exportedAt.slice(0, 10)}.json`;
-      link.click();
-      URL.revokeObjectURL(url);
-      useSettingsStore.getState().markBackupDone();
+      await downloadWorkspaceBackup();
       toast(t("settings.exported"), "success");
     } catch (err) {
       toast(err instanceof ApiError ? err.message : t("settings.exportFailed"), "error");
@@ -121,13 +106,26 @@ export function SettingsRoute() {
     }
   }
 
+  /** Switches the layout only once the language is ready, so labels never flash in English. */
+  function handleDirectionChange(value: UiDirection) {
+    const locale = localeFromDirection(value);
+    if (isLocaleLoaded(locale)) {
+      setDirection(value);
+      return;
+    }
+    // If the download fails (offline, not cached) the layout still switches; labels stay English.
+    void loadLocale(locale)
+      .catch(() => undefined)
+      .then(() => setDirection(value));
+  }
+
   async function handleFileSelected(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = ""; // lets the same file be picked again after a cancelled import
     if (!file) return;
     try {
       const text = await file.text();
-      setPendingImport(backupApi.parseWorkspaceExport(text));
+      setPendingImport(parseWorkspaceExport(text));
     } catch (err) {
       toast(err instanceof ApiError ? err.message : t("settings.readFailed"), "error");
     }
@@ -218,7 +216,7 @@ export function SettingsRoute() {
               aria-pressed={direction === value}
               variant={direction === value ? "default" : "outline"}
               className="h-auto gap-1.5 py-3"
-              onClick={() => setDirection(value)}
+              onClick={() => handleDirectionChange(value)}
             >
               <Icon className="size-3.5" />
               {label}

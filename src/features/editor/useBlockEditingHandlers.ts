@@ -1,12 +1,14 @@
 import { useState } from "react";
 
 import { SLASH_COMMANDS, type SlashCommandDef } from "@/features/editor/constants";
+import { filterSlashCommands } from "@/features/editor/filterSlashCommands";
 import { useEditorFocus } from "@/features/editor/useEditorFocus";
 import type { SlashState } from "@/features/editor/components/BlockTextEditor";
 import { draftsFromPaste, MAX_PASTED_BLOCKS } from "@/features/editor/pasteBlocks";
 import { MAX_UPLOAD_BYTES, readFileAsDataUrl } from "@/features/editor/uploads";
 import type { BlockDraft } from "@/features/markdown/importMarkdown";
 import { useToast } from "@/hooks/useToast";
+import { useT } from "@/i18n/useT";
 import { classifyPaste, type PasteData } from "@/lib/paste";
 import { editorHistory, useEditorStore } from "@/stores/useEditorStore";
 import { useBlockSelectionStore } from "@/stores/useBlockSelectionStore";
@@ -26,16 +28,13 @@ export function useBlockEditingHandlers(
   const changeBlockType = useEditorStore((s) => s.changeBlockType);
   const { focus } = useEditorFocus();
   const { toast } = useToast();
+  const t = useT();
 
   const [slashState, setSlashState] = useState<SlashState>({ open: false, query: "" });
   const [activeIndex, setActiveIndex] = useState(0);
 
   const filteredCommands = slashState.open
-    ? SLASH_COMMANDS.filter((cmd) => {
-        const q = slashState.query.trim().toLowerCase();
-        if (!q) return true;
-        return cmd.label.toLowerCase().includes(q) || cmd.keywords.some((k) => k.includes(q));
-      })
+    ? filterSlashCommands(SLASH_COMMANDS, slashState.query, t)
     : [];
 
   function onSlashStateChange(next: SlashState) {
@@ -45,7 +44,7 @@ export function useBlockEditingHandlers(
 
   async function selectSlashCommand(command: SlashCommandDef) {
     setSlashState({ open: false, query: "" });
-    await changeBlockType(block.id, command.type, command.emptyContent());
+    await changeBlockType(block.id, command.type, command.emptyContent(t));
   }
 
   function onSlashKeyDown(key: string): boolean {
@@ -124,7 +123,7 @@ export function useBlockEditingHandlers(
       lastId = created.id;
     }
     if (drafts.length > capped.length) {
-      toast(`Pasted the first ${MAX_PASTED_BLOCKS} blocks.`, "default");
+      toast(t("paste.truncated", { count: MAX_PASTED_BLOCKS }), "default");
     }
     requestAnimationFrame(() => focus(lastId));
   }
@@ -139,7 +138,10 @@ export function useBlockEditingHandlers(
 
   async function pasteImage(file: File, replaceCurrent: boolean) {
     if (file.size > MAX_UPLOAD_BYTES) {
-      toast(`Images must be under ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB.`, "error");
+      toast(
+        t("upload.imageTooLarge", { max: Math.round(MAX_UPLOAD_BYTES / 1024 / 1024) }),
+        "error",
+      );
       return;
     }
     const url = await readFileAsDataUrl(file);
@@ -158,7 +160,7 @@ export function useBlockEditingHandlers(
         : editorHistory.group("history.paste", () =>
             insertDrafts(draftsFromPaste(intent, resolvePageTitle), data.isBlockEmpty),
           );
-    work.catch(() => toast("Couldn't paste that content.", "error"));
+    work.catch(() => toast(t("paste.failed"), "error"));
     return true;
   }
 

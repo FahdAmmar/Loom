@@ -12,33 +12,52 @@ import { useEffect, useMemo, useRef } from "react";
 
 import { BlockList } from "@/features/editor/components/BlockList";
 import { BlockSelectionBar } from "@/features/editor/components/BlockSelectionBar";
+import { FindBar } from "@/features/editor/components/FindBar";
 import { PageOutline } from "@/features/editor/components/PageOutline";
 import { EditorFocusProvider } from "@/features/editor/EditorFocusContext";
 import { EditorSkeleton } from "@/features/editor/components/EditorSkeleton";
 import { useEditorFocus } from "@/features/editor/useEditorFocus";
+import { useFindInPage } from "@/features/editor/useFindInPage";
 import {
   buildDragAnnouncements,
   buildDragInstructions,
 } from "@/features/editor/dragAnnouncements";
 import { useBlockSelectionShortcuts } from "@/features/editor/useBlockSelectionShortcuts";
 import { useHistoryShortcuts } from "@/features/editor/useHistoryShortcuts";
+import { MissingBlockLinksContext } from "@/features/editor/useMissingBlockLinks";
+import { useMissingBlockTargets } from "@/features/editor/useMissingBlockTargets";
+import { useScrollToBlock } from "@/features/editor/useScrollToBlock";
 import { usePageLayout } from "@/hooks/usePageLayout";
+import { useToast } from "@/hooks/useToast";
 import { useT } from "@/i18n/useT";
 import { getOrderedBlocks } from "@/lib/blocks";
 import { useBlockSelectionStore } from "@/stores/useBlockSelectionStore";
 import { editorHistory, useEditorStore } from "@/stores/useEditorStore";
 
+// Module-level so the sensors keep their identity: new option objects on every render make
+// dnd-kit rebuild its context and re-render every block on the page.
+const POINTER_SENSOR_OPTIONS = { activationConstraint: { distance: 8 } };
+const KEYBOARD_SENSOR_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates };
+
 function EditorBody({ pageId }: { pageId: string }) {
   const isLoading = useEditorStore((s) => s.isLoading);
   const loadedPageId = useEditorStore((s) => s.loadedPageId);
-  const blocksById = useEditorStore((s) => s.blocksById);
+  // A count, not the block map: typing changes the map on every keystroke, and nothing here
+  // needs to redraw unless a block is added or removed. Handlers read the map when they run.
+  const topLevelCount = useEditorStore(
+    (s) => getOrderedBlocks(s.blocksById, pageId, null).length,
+  );
   const createBlock = useEditorStore((s) => s.createBlock);
   const reorderBlock = useEditorStore((s) => s.reorderBlock);
   const { widthClass, fontClass, sizeClass } = usePageLayout(pageId);
   const { focus } = useEditorFocus();
   useHistoryShortcuts();
   useBlockSelectionShortcuts(pageId);
+  useFindInPage(pageId);
   const t = useT();
+  const { toast } = useToast();
+  useScrollToBlock(pageId, { onMissing: () => toast(t("wikilink.targetMissing")) });
+  const missingBlockIds = useMissingBlockTargets(pageId);
   // Read blocks at announce time, so the position reflects the move in progress.
   const dragAccessibility = useMemo(
     () => ({
@@ -52,7 +71,6 @@ function EditorBody({ pageId }: { pageId: string }) {
   useEffect(() => () => useBlockSelectionStore.getState().clear(), [pageId]);
 
   const seededPageIdRef = useRef<string | null>(null);
-  const topLevelBlocks = getOrderedBlocks(blocksById, pageId, null);
 
   // Pointer: 8px of movement before a drag starts, so clicking into a block
   // to edit text doesn't get mistaken for the start of a drag gesture.
@@ -60,8 +78,8 @@ function EditorBody({ pageId }: { pageId: string }) {
   // move, Space/Enter to drop, Escape to cancel — dnd-kit's standard
   // pattern, not something this app builds itself.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(PointerSensor, POINTER_SENSOR_OPTIONS),
+    useSensor(KeyboardSensor, KEYBOARD_SENSOR_OPTIONS),
   );
 
   function handleDragEnd(event: DragEndEvent) {
@@ -72,6 +90,7 @@ function EditorBody({ pageId }: { pageId: string }) {
     // the other blocks sharing its own parentBlockId (top-level blocks
     // among themselves, a toggle's children among themselves). Both ids
     // come from the store directly since drag-and-drop never crosses scopes.
+    const { blocksById } = useEditorStore.getState();
     const draggedBlock = blocksById[String(active.id)];
     if (!draggedBlock) return;
     const siblings = getOrderedBlocks(blocksById, pageId, draggedBlock.parentBlockId);
@@ -91,7 +110,7 @@ function EditorBody({ pageId }: { pageId: string }) {
     if (
       isLoading ||
       loadedPageId !== pageId ||
-      topLevelBlocks.length > 0 ||
+      topLevelCount > 0 ||
       seededPageIdRef.current === pageId
     ) {
       return;
@@ -108,12 +127,13 @@ function EditorBody({ pageId }: { pageId: string }) {
     // isLoading, loadedPageId, the block count, and the page itself should
     // retrigger this.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoading, loadedPageId, topLevelBlocks.length, pageId]);
+  }, [isLoading, loadedPageId, topLevelCount, pageId]);
 
   if (isLoading) return <EditorSkeleton />;
 
   return (
     <div className={`mx-auto px-6 py-6 ${widthClass} ${fontClass} ${sizeClass}`}>
+      <FindBar />
       <PageOutline pageId={pageId} />
       <BlockSelectionBar />
       <DndContext
@@ -122,12 +142,16 @@ function EditorBody({ pageId }: { pageId: string }) {
         onDragEnd={handleDragEnd}
         accessibility={dragAccessibility}
       >
-        <BlockList pageId={pageId} />
+        <MissingBlockLinksContext.Provider value={missingBlockIds}>
+          <BlockList pageId={pageId} />
+        </MissingBlockLinksContext.Provider>
       </DndContext>
       <button
         type="button"
-        onClick={() => focus(topLevelBlocks.at(-1)?.id)}
-        aria-label="Click to continue writing"
+        onClick={() =>
+          focus(getOrderedBlocks(useEditorStore.getState().blocksById, pageId, null).at(-1)?.id)
+        }
+        aria-label={t("editor.continueWriting")}
         className="h-16 w-full cursor-text print:hidden"
       />
     </div>

@@ -1,6 +1,5 @@
 import { ApiError } from "@/api/client";
 import { mockDb, networkDelay } from "@/api/_mockDb";
-import { describeIssue, workspaceExportSchema } from "@/api/backupSchema";
 import type {
   Block,
   Link,
@@ -13,7 +12,7 @@ import type {
 } from "@/types/entities";
 
 /** Bumped only if the shape below changes in a way old files can't be read as. */
-const EXPORT_FORMAT_VERSION = 1;
+export const EXPORT_FORMAT_VERSION = 1;
 
 export interface WorkspaceExport {
   formatVersion: number;
@@ -51,27 +50,6 @@ export async function exportWorkspace(workspaceId: string): Promise<WorkspaceExp
     pageProperties: Object.values(db.pageProperties).filter((p) => pageIds.has(p.pageId)),
     templates: Object.values(db.templates).filter((t) => t.workspaceId === workspaceId),
   };
-}
-
-/** Validates the whole file against a schema, so a bad backup fails here with a
- * precise message instead of corrupting the workspace halfway through a restore. */
-export function parseWorkspaceExport(raw: string): WorkspaceExport {
-  let data: unknown;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    throw new ApiError("That file isn't valid JSON.");
-  }
-  const version = (data as { formatVersion?: unknown } | null)?.formatVersion;
-  if (typeof version === "number" && version > EXPORT_FORMAT_VERSION) {
-    throw new ApiError("This file was exported by a newer version of Loom.");
-  }
-  const result = workspaceExportSchema.safeParse(data);
-  if (!result.success) {
-    const first = describeIssue(result.error.issues[0]);
-    throw new ApiError(`That file doesn't look like a Loom workspace export (${first}).`);
-  }
-  return result.data as WorkspaceExport;
 }
 
 /**

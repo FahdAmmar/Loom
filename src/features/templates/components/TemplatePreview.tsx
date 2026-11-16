@@ -1,8 +1,10 @@
 import { CheckSquare, Megaphone, Paperclip, Square } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { TAG_COLOR_CLASSES } from "@/lib/tagColors";
 import { sanitizeRichText } from "@/lib/html";
 import type { Block, BoardColumn, Template } from "@/types/entities";
+import { useT } from "@/i18n/useT";
 
 /**
  * A genuine miniature of a template's real content — actual text, actual
@@ -28,11 +30,7 @@ const HEADING_CLASSES: Partial<Record<Block["type"], string>> = {
   heading3: "text-lg font-semibold",
 };
 
-const COLUMN_COLOR_CLASSES: Record<BoardColumn["color"], string> = {
-  gold: "bg-brand-gold/15 text-brand-gold",
-  violet: "bg-brand-violet/15 text-brand-violet",
-  mint: "bg-brand-mint/15 text-brand-mint",
-};
+const COLUMN_COLOR_CLASSES: Record<BoardColumn["color"], string> = TAG_COLOR_CLASSES;
 
 type PreviewBlock = Pick<Block, "type" | "content">;
 
@@ -44,7 +42,7 @@ function Html({ html, className }: { html: unknown; className?: string }) {
   );
 }
 
-function renderBlock(block: PreviewBlock, key: number) {
+function renderBlock(block: PreviewBlock, key: number, untitledCard: string) {
   switch (block.type) {
     case "heading1":
     case "heading2":
@@ -199,7 +197,7 @@ function renderBlock(block: PreviewBlock, key: number) {
                   className="border-border bg-card mt-1 truncate rounded border px-1.5 py-1 text-[10px]"
                 >
                   {card.icon ? `${card.icon} ` : ""}
-                  {card.title || "Untitled card"}
+                  {card.title || untitledCard}
                 </div>
               ))}
             </div>
@@ -217,6 +215,7 @@ function renderBlock(block: PreviewBlock, key: number) {
 }
 
 export function TemplatePreview({ template }: { template: Template }) {
+  const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState<number | null>(null);
@@ -251,7 +250,7 @@ export function TemplatePreview({ template }: { template: Template }) {
           visibility: scale ? "visible" : "hidden",
         }}
       >
-        {blocks.map((block, i) => renderBlock(block, i))}
+        {blocks.map((block, i) => renderBlock(block, i, t("board.untitledCard")))}
       </div>
     </div>
   );

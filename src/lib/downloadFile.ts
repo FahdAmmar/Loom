@@ -1,11 +1,11 @@
 /** Filesystem-safe stand-in for a name in a download filename. */
-export function slugify(name: string): string {
+export function slugify(name: string, fallback = "untitled"): string {
   return (
     name
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "untitled"
+      .replace(/^-+|-+$/g, "") || fallback
   );
 }
 

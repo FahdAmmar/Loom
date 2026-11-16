@@ -1,6 +1,8 @@
 import { ApiError } from "@/api/client";
 import { mockDb, networkDelay } from "@/api/_mockDb";
+import { AliasError, normalizeAliases } from "@/lib/aliases";
 import { updateWikilinkTitlesInHtml } from "@/lib/blocks";
+import { pruneRelationValues } from "@/lib/relations";
 import { getDescendantIds } from "@/lib/tree";
 import type { Block, Link, Page, PageProperty, PageTag } from "@/types/entities";
 
@@ -103,6 +105,33 @@ export async function updatePageCover(id: string, cover: string | undefined): Pr
   return updated;
 }
 
+/** Replaces a page's aliases. An invalid list (see `normalizeAliases`) is a 400, nothing is saved. */
+export async function setPageAliases(id: string, aliases: string[]): Promise<Page> {
+  await networkDelay(90);
+  const db = mockDb.read();
+  const existing = db.pages[id];
+  if (!existing) throw new ApiError(`No page found with id "${id}".`, 404);
+
+  let cleaned: string[];
+  try {
+    cleaned = normalizeAliases(aliases, existing.title);
+  } catch (error) {
+    if (error instanceof AliasError) throw new ApiError(error.message, 400, error);
+    throw error;
+  }
+
+  // An empty list is stored as no field at all, like a page that never had aliases.
+  const { aliases: _previous, ...rest } = existing;
+  const updated: Page = {
+    ...rest,
+    ...(cleaned.length > 0 ? { aliases: cleaned } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+  db.pages[id] = updated;
+  mockDb.write(db);
+  return updated;
+}
+
 export async function setFavorite(id: string, isFavorite: boolean): Promise<Page> {
   await networkDelay(90);
   const db = mockDb.read();
@@ -116,6 +145,21 @@ export async function setFavorite(id: string, isFavorite: boolean): Promise<Page
 }
 
 /**
+ * Where in `siblings` (live and trashed, in order) a page goes so that it lands before the
+ * `liveIndex`-th live one; past the last live one, at the end. Callers only ever see live pages, so
+ * their index must not be used up by a trashed sibling that keeps its row.
+ */
+function positionBeforeLiveSibling(siblings: Page[], liveIndex: number): number {
+  let seen = 0;
+  for (const [position, sibling] of siblings.entries()) {
+    if (sibling.deletedAt) continue;
+    if (seen >= liveIndex) return position;
+    seen += 1;
+  }
+  return siblings.length;
+}
+
+/**
  * Moves a page to `newIndex` among the children of `newParentId` — covers
  * both plain reordering (newParentId unchanged) and re-parenting (dragging
  * a page to nest under a different one) in one operation, since drag-and-drop
@@ -126,8 +170,10 @@ export async function setFavorite(id: string, isFavorite: boolean): Promise<Page
  * Note the index convention here is deliberately different from
  * reorderBlock's: `newIndex` is a position among newParentId's children
  * *excluding* the page being moved (0 = first child other than itself),
- * not its raw position in a list that still includes it. That makes "index
- * 0" mean the same thing regardless of where the page is dragged from,
+ * not its raw position in a list that still includes it, and counting only
+ * live pages (a trashed sibling keeps its row, but callers cannot see it).
+ * That makes "index 0" mean the same thing regardless of where the page is
+ * dragged from,
  * which matters here because a page can also change parents mid-drag —
  * reorderBlock never does, so its simpler raw-index/swap convention (see
  * lib/utils.ts arrayMove) is a better fit there.
@@ -164,7 +210,7 @@ export async function movePage(
       (p) => p.workspaceId === target.workspaceId && p.parentId === newParentId && p.id !== id,
     )
     .sort((a, b) => a.order - b.order);
-  newSiblings.splice(Math.max(0, Math.min(newIndex, newSiblings.length)), 0, target);
+  newSiblings.splice(positionBeforeLiveSibling(newSiblings, newIndex), 0, target);
   newSiblings.forEach((p, index) => {
     changed.set(p.id, { ...p, parentId: newParentId, order: index });
   });
@@ -293,6 +339,8 @@ function purgePagesFrom(db: ReturnType<typeof mockDb.read>, ids: string[]): void
   for (const property of Object.values(db.pageProperties)) {
     if (pageIdSet.has(property.pageId)) delete db.pageProperties[property.id];
   }
+  // Other rows keep no id of a page that is gone for good; a trashed page's id stays until then.
+  pruneRelationValues(db.pageProperties, pageIdSet);
 }
 
 /** Physically removes a page and everything hanging off it. This is the

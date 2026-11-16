@@ -27,18 +27,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useT } from "@/i18n/useT";
 import type { BoardColumn } from "@/types/entities";
+import { TAG_COLOR_CLASSES } from "@/lib/tagColors";
 
 interface BoardBlockViewProps {
   columns: BoardColumn[];
   onChange: (content: { columns: BoardColumn[] }) => void;
 }
 
-const COLUMN_COLOR_CLASSES: Record<BoardColumn["color"], string> = {
-  gold: "bg-brand-gold/15 text-brand-gold",
-  violet: "bg-brand-violet/15 text-brand-violet",
-  mint: "bg-brand-mint/15 text-brand-mint",
-};
+const COLUMN_COLOR_CLASSES: Record<BoardColumn["color"], string> = TAG_COLOR_CLASSES;
 const COLUMN_COLORS: BoardColumn["color"][] = ["gold", "violet", "mint"];
 const CARD_ICONS = ["🚀", "🐛", "💡", "📌", "⚠️", "🔥", "📝", "🎯", "💬", "✅"];
 
@@ -50,7 +48,13 @@ function findColumnIndex(columns: BoardColumn[], cardId: string): number {
   return columns.findIndex((col) => col.cards.some((c) => c.id === cardId));
 }
 
+// Module-level so the sensors keep their identity: new option objects on every render make
+// dnd-kit rebuild its context and re-render every sortable item.
+const POINTER_SENSOR_OPTIONS = { activationConstraint: { distance: 8 } };
+const KEYBOARD_SENSOR_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates };
+
 export function BoardBlockView({ columns, onChange }: BoardBlockViewProps) {
+  const t = useT();
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   // Pointer: 8px of movement before a drag starts, so clicking into a title
   // input to edit it doesn't get mistaken for the start of a drag gesture.
@@ -59,8 +63,8 @@ export function BoardBlockView({ columns, onChange }: BoardBlockViewProps) {
   // column's vertical card strategy — sortableKeyboardCoordinates reads
   // whichever SortableContext the focused item belongs to).
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(PointerSensor, POINTER_SENSOR_OPTIONS),
+    useSensor(KeyboardSensor, KEYBOARD_SENSOR_OPTIONS),
   );
 
   function updateColumns(next: BoardColumn[]) {
@@ -72,7 +76,10 @@ export function BoardBlockView({ columns, onChange }: BoardBlockViewProps) {
     const color =
       COLUMN_COLORS.find((c) => !usedColors.includes(c)) ??
       COLUMN_COLORS[columns.length % COLUMN_COLORS.length];
-    updateColumns([...columns, { id: newId("col"), title: "New column", color, cards: [] }]);
+    updateColumns([
+      ...columns,
+      { id: newId("col"), title: t("board.newColumn"), color, cards: [] },
+    ]);
   }
 
   function renameColumn(columnId: string, title: string) {
@@ -211,7 +218,7 @@ export function BoardBlockView({ columns, onChange }: BoardBlockViewProps) {
         <button
           type="button"
           onClick={addColumn}
-          aria-label="Add column"
+          aria-label={t("board.addColumn")}
           className="text-text-faint hover:bg-secondary hover:text-foreground flex h-9 w-9 shrink-0 items-center justify-center rounded-md"
         >
           <Plus className="size-4" />
@@ -221,7 +228,7 @@ export function BoardBlockView({ columns, onChange }: BoardBlockViewProps) {
         {activeCard ? (
           <div className="border-border bg-card w-64 rounded-md border p-3 text-sm shadow-lg">
             {activeCard.icon && <span className="me-1.5">{activeCard.icon}</span>}
-            {activeCard.title || "Untitled card"}
+            {activeCard.title || t("board.untitledCard")}
           </div>
         ) : null}
       </DragOverlay>
@@ -248,6 +255,7 @@ function BoardColumnView({
   onSetCardIcon,
   onDeleteCard,
 }: BoardColumnViewProps) {
+  const t = useT();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: column.id,
     data: { type: "column" },
@@ -265,7 +273,7 @@ function BoardColumnView({
           type="button"
           {...attributes}
           {...listeners}
-          aria-label={`Drag ${column.title} column`}
+          aria-label={t("board.dragColumn", { title: column.title })}
           className="text-text-faint hover:text-foreground cursor-grab touch-none active:cursor-grabbing"
         >
           <GripVertical className="size-3.5" />
@@ -277,7 +285,7 @@ function BoardColumnView({
           <input
             value={column.title}
             onChange={(e) => onRename(e.target.value)}
-            aria-label="Column title"
+            aria-label={t("board.columnTitle")}
             dir="auto"
             className="min-w-0 flex-1 truncate bg-transparent outline-none"
           />
@@ -285,7 +293,7 @@ function BoardColumnView({
         <button
           type="button"
           onClick={onDelete}
-          aria-label={`Delete ${column.title} column`}
+          aria-label={t("board.deleteColumn", { title: column.title })}
           className="text-text-faint hover:text-destructive flex size-6 shrink-0 items-center justify-center rounded"
         >
           <X className="size-3.5" />
@@ -314,11 +322,11 @@ function BoardColumnView({
       <button
         type="button"
         onClick={onAddCard}
-        aria-label={`Add card to ${column.title || "column"}`}
+        aria-label={t("board.addCard", { column: column.title || t("board.columnFallback") })}
         className="text-text-faint hover:bg-secondary hover:text-foreground mt-1.5 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-start text-sm"
       >
         <Plus className="size-3.5" />
-        New
+        {t("board.new")}
       </button>
     </div>
   );
@@ -345,6 +353,7 @@ interface BoardCardItemProps {
 }
 
 function BoardCardItem({ card, onRename, onSetIcon, onDelete }: BoardCardItemProps) {
+  const t = useT();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: card.id,
     data: { type: "card" },
@@ -361,7 +370,7 @@ function BoardCardItem({ card, onRename, onSetIcon, onDelete }: BoardCardItemPro
         type="button"
         {...attributes}
         {...listeners}
-        aria-label={`Drag ${card.title || "card"}`}
+        aria-label={t("board.dragCard", { title: card.title || t("board.cardFallback") })}
         className="text-text-faint hover:text-foreground mt-0.5 flex shrink-0 cursor-grab touch-none items-center justify-center opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 active:cursor-grabbing"
       >
         <GripVertical className="size-3.5" />
@@ -370,7 +379,7 @@ function BoardCardItem({ card, onRename, onSetIcon, onDelete }: BoardCardItemPro
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label="Set card icon"
+            aria-label={t("board.setCardIcon")}
             className="text-text-faint hover:text-foreground flex size-5 shrink-0 items-center justify-center rounded"
           >
             {card.icon ?? <Smile className="size-3.5" />}
@@ -391,15 +400,15 @@ function BoardCardItem({ card, onRename, onSetIcon, onDelete }: BoardCardItemPro
       <input
         value={card.title}
         onChange={(e) => onRename(e.target.value)}
-        placeholder="Untitled card"
-        aria-label="Card title"
+        placeholder={t("board.untitledCard")}
+        aria-label={t("board.cardTitle")}
         dir="auto"
         className="min-w-0 flex-1 bg-transparent outline-none"
       />
       <button
         type="button"
         onClick={onDelete}
-        aria-label="Delete card"
+        aria-label={t("board.deleteCard")}
         className="text-text-faint hover:text-destructive flex size-5 shrink-0 items-center justify-center rounded opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100"
       >
         <X className="size-3" />

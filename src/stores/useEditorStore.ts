@@ -3,7 +3,10 @@ import { create } from "zustand";
 import * as blocksApi from "@/api/blocks";
 import type { CreateBlockInput } from "@/api/blocks";
 import * as linksApi from "@/api/links";
-import { extractPageLinkIdsFromHtml, getOrderedBlocks } from "@/lib/blocks";
+import { persistence } from "@/api/persistence";
+import { tabSync } from "@/api/tabSync";
+import { getOrderedBlocks } from "@/lib/blocks";
+import { getLinkedPageIds } from "@/lib/embeds";
 import type { MessageKey } from "@/i18n";
 import { createCommandHistory } from "@/lib/commandHistory";
 import type { Block } from "@/types/entities";
@@ -51,6 +54,26 @@ const pendingSaves = new Map<
 const SAVE_DEBOUNCE_MS = 600;
 const HISTORY_LIMIT = 100;
 
+// Every edit of a block's content gets a number, and a finished save records the number it
+// carried. A copy of the block that comes back from the API (a save response, the reload after
+// adding a block, a move) holds older text while a newer edit is still on its way, and putting
+// it in the store would make the last characters typed vanish from the editor.
+// The numbers come from one counter that never resets, so a save that finishes late (after the
+// page was left and opened again) cannot be mistaken for one of the new edits.
+let lastEditVersion = 0;
+const editVersion = new Map<string, number>();
+const savedVersion = new Map<string, number>();
+
+function hasUnsavedEdits(id: string): boolean {
+  return (editVersion.get(id) ?? 0) > (savedVersion.get(id) ?? 0);
+}
+
+/** The API's copy of a block, except that text with unsaved edits stays as it is in the store. */
+function keepUnsavedContent(incoming: Block, current: Block | undefined): Block {
+  if (!current || !hasUnsavedEdits(incoming.id)) return incoming;
+  return { ...incoming, content: current.content };
+}
+
 /**
  * Undo history for structural edits (add, delete, convert, move, paste).
  * Typing stays with each block's own text-editor history.
@@ -85,17 +108,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       clearTimeout(timer);
       flush(); // fire-and-forget — persist the last edit rather than dropping it
     }
+    editVersion.clear();
+    savedVersion.clear();
     editorHistory.clear();
     set({ blocksById: {}, loadedPageId: null, isLoading: false, saveStatus: "idle" });
   },
 
   createBlock: async (input) => {
     const block = await blocksApi.createBlock(input);
+    if (block.type === "pageEmbed") {
+      await linksApi.syncBlockLinks(block.pageId, block.id, getLinkedPageIds(block));
+    }
     // A new block can shift siblings' order — simplest correct move is to
     // reload rather than hand-patch every sibling's order locally.
     if (get().loadedPageId === input.pageId) {
       const blocks = await blocksApi.listBlocks(input.pageId);
-      set({ blocksById: Object.fromEntries(blocks.map((b) => [b.id, b])) });
+      set((s) => ({
+        blocksById: Object.fromEntries(
+          blocks.map((b) => [b.id, keepUnsavedContent(b, s.blocksById[b.id])]),
+        ),
+      }));
     }
 
     let snapshot: blocksApi.BlockDeletionSnapshot | null = null;
@@ -121,6 +153,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     const existing = pendingSaves.get(id);
     if (existing) clearTimeout(existing.timer);
+    const version = ++lastEditVersion;
+    editVersion.set(id, version);
 
     const flush = () => {
       pendingSaves.delete(id);
@@ -132,16 +166,21 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           // it won't be, and merging it in would resurrect stale data into
           // whatever page has since loaded.
           if (get().blocksById[id]) {
-            set((s) => ({ blocksById: { ...s.blocksById, [id]: updated } }));
+            savedVersion.set(id, Math.max(savedVersion.get(id) ?? 0, version));
+            set((s) => ({
+              blocksById: {
+                ...s.blocksById,
+                [id]: keepUnsavedContent(updated, s.blocksById[id]),
+              },
+            }));
           }
-          if (typeof content.html === "string") {
-            await linksApi.syncBlockLinks(
-              updated.pageId,
-              id,
-              extractPageLinkIdsFromHtml(content.html),
-            );
+          if (typeof content.html === "string" || updated.type === "pageEmbed") {
+            await linksApi.syncBlockLinks(updated.pageId, id, getLinkedPageIds(updated));
           }
-          if (pendingSaves.size === 0) set({ saveStatus: "saved" });
+          // While another tab has saved since this one loaded, or the device refuses
+          // writes, nothing reaches storage, so "Saved" would be untrue.
+          if (pendingSaves.size === 0)
+            set({ saveStatus: storageIsWritable() ? "saved" : "error" });
         })
         .catch(() => set({ saveStatus: "error" }));
     };
@@ -165,13 +204,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       clearTimeout(pending.timer);
       pendingSaves.delete(id);
     }
+    // The new content is built from the store's text, so everything typed so far is part of it.
+    const versionSaved = editVersion.get(id) ?? 0;
 
     const updated = await blocksApi.updateBlock(id, { type, content: nextContent });
-    set((s) => ({ blocksById: { ...s.blocksById, [id]: updated } }));
+    savedVersion.set(id, Math.max(savedVersion.get(id) ?? 0, versionSaved));
+    set((s) => ({
+      blocksById: { ...s.blocksById, [id]: keepUnsavedContent(updated, s.blocksById[id]) },
+    }));
 
-    const linkedIds =
-      typeof nextContent.html === "string" ? extractPageLinkIdsFromHtml(nextContent.html) : [];
-    await linksApi.syncBlockLinks(updated.pageId, id, linkedIds);
+    await linksApi.syncBlockLinks(updated.pageId, id, getLinkedPageIds(updated));
 
     editorHistory.record({
       label: "history.changeType",
@@ -196,6 +238,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const pending = pendingSaves.get(removedId);
       if (pending) clearTimeout(pending.timer);
       pendingSaves.delete(removedId);
+      editVersion.delete(removedId);
+      savedVersion.delete(removedId);
     }
     set((s) => {
       const next = { ...s.blocksById };
@@ -232,7 +276,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const updated = await blocksApi.moveBlock(id, direction);
     set((s) => {
       const next = { ...s.blocksById };
-      for (const block of updated) next[block.id] = block;
+      for (const block of updated)
+        next[block.id] = keepUnsavedContent(block, s.blocksById[block.id]);
       return { blocksById: next };
     });
 
@@ -257,7 +302,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const updated = await blocksApi.reorderBlock(id, newIndex);
     set((s) => {
       const next = { ...s.blocksById };
-      for (const block of updated) next[block.id] = block;
+      for (const block of updated)
+        next[block.id] = keepUnsavedContent(block, s.blocksById[block.id]);
       return { blocksById: next };
     });
 
@@ -280,3 +326,23 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 }));
 
 editorHistory.subscribe(() => useEditorStore.setState(editorHistory.getState()));
+
+function storageIsWritable(): boolean {
+  return !tabSync.isStale() && !persistence.saveFailed();
+}
+
+// The indicator must not say "Saved" about edits that storage is not taking — because
+// another tab saved first, or because the device refuses writes — and may go back to
+// saying so once that is resolved. Saving is asynchronous, so a refusal can arrive after
+// the edit was already reported as saved.
+function reflectStorageHealth(): void {
+  const { saveStatus } = useEditorStore.getState();
+  if (!storageIsWritable()) {
+    if (saveStatus !== "idle") useEditorStore.setState({ saveStatus: "error" });
+  } else if (saveStatus === "error") {
+    useEditorStore.setState({ saveStatus: "saved" });
+  }
+}
+
+tabSync.subscribe(reflectStorageHealth);
+persistence.subscribe(reflectStorageHealth);

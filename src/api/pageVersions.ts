@@ -2,7 +2,7 @@ import { ApiError } from "@/api/client";
 import { mockDb, networkDelay } from "@/api/_mockDb";
 import type { MockDb } from "@/api/_mockDb";
 import { syncBlockLinks } from "@/api/links";
-import { extractPageLinkIdsFromHtml } from "@/lib/blocks";
+import { getLinkedPageIds } from "@/lib/embeds";
 import type { PageVersion } from "@/types/entities";
 
 /** How many checkpoints to keep per page — older ones are pruned on save
@@ -85,9 +85,9 @@ export async function restoreVersion(versionId: string): Promise<void> {
 
   await Promise.all(
     version.blocks.map((block) => {
-      const html = block.content.html;
-      if (typeof html !== "string") return Promise.resolve();
-      return syncBlockLinks(version.pageId, block.id, extractPageLinkIdsFromHtml(html));
+      const linkedIds = getLinkedPageIds(block);
+      if (linkedIds.length === 0) return Promise.resolve();
+      return syncBlockLinks(version.pageId, block.id, linkedIds);
     }),
   );
 }

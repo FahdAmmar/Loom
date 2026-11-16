@@ -1,4 +1,4 @@
-import type { Block, BlockType, Page } from "@/types/entities";
+import type { Block, BlockType, Page, PageProperty } from "@/types/entities";
 
 let counter = 0;
 /** Deterministic-enough unique id for test fixtures, without pulling in crypto.randomUUID. */
@@ -33,6 +33,17 @@ export function makeBlock(
     type,
     content,
     order: 0,
+    ...overrides,
+  };
+}
+
+export function makeProperty(overrides: Partial<PageProperty> = {}): PageProperty {
+  return {
+    id: nextId("prop"),
+    pageId: "page-1",
+    key: "Status",
+    type: "select",
+    value: null,
     ...overrides,
   };
 }

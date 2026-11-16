@@ -6,10 +6,12 @@ import { cn } from "@/lib/utils";
 import { useTagStore } from "@/stores/useTagStore";
 import type { Tag } from "@/types/entities";
 import { TAG_COLOR_CLASSES } from "@/lib/tagColors";
+import { useT } from "@/i18n/useT";
 
 const WORKSPACE_ID = "default";
 
 export function PageTags({ pageId }: { pageId: string }) {
+  const t = useT();
   const tagsById = useTagStore((s) => s.tagsById);
   const createTag = useTagStore((s) => s.createTag);
 
@@ -20,7 +22,7 @@ export function PageTags({ pageId }: { pageId: string }) {
   useEffect(() => {
     let cancelled = false;
     tagsApi.getTagsForPage(pageId).then((tags) => {
-      if (!cancelled) setPageTagIds(tags.map((t) => t.id));
+      if (!cancelled) setPageTagIds(tags.map((tag) => tag.id));
     });
     return () => {
       cancelled = true;
@@ -49,14 +51,16 @@ export function PageTags({ pageId }: { pageId: string }) {
     await persist([...pageTagIds, tag.id]);
   }
 
-  const currentTags = pageTagIds.map((id) => tagsById[id]).filter((t): t is Tag => Boolean(t));
+  const currentTags = pageTagIds
+    .map((id) => tagsById[id])
+    .filter((tag): tag is Tag => Boolean(tag));
   const trimmedQuery = query.trim().toLowerCase();
   const suggestions = Object.values(tagsById).filter(
-    (t) =>
-      !pageTagIds.includes(t.id) &&
-      (!trimmedQuery || t.name.toLowerCase().includes(trimmedQuery)),
+    (tag) =>
+      !pageTagIds.includes(tag.id) &&
+      (!trimmedQuery || tag.name.toLowerCase().includes(trimmedQuery)),
   );
-  const hasExactMatch = suggestions.some((t) => t.name.toLowerCase() === trimmedQuery);
+  const hasExactMatch = suggestions.some((tag) => tag.name.toLowerCase() === trimmedQuery);
 
   return (
     <div
@@ -80,7 +84,8 @@ export function PageTags({ pageId }: { pageId: string }) {
           <button
             type="button"
             onClick={() => removeTag(tag.id)}
-            aria-label={`Remove ${tag.name}`}
+            aria-label={t("pageTags.remove", { name: tag.name })}
+            className="hover:bg-foreground/10 -my-1 -ms-1 -me-2 flex size-6 items-center justify-center rounded-full"
           >
             <X className="size-2.5" />
           </button>
@@ -93,7 +98,7 @@ export function PageTags({ pageId }: { pageId: string }) {
         className="text-text-faint hover:bg-accent hover:text-accent-foreground border-border flex items-center gap-1 rounded-full border border-dashed px-2 py-0.5 text-xs"
       >
         <Plus className="size-3" />
-        Tag
+        {t("pageTags.add")}
       </button>
 
       {isPicking && (
@@ -108,8 +113,8 @@ export function PageTags({ pageId }: { pageId: string }) {
               }
               if (e.key === "Escape") setPicking(false);
             }}
-            placeholder="Find or create a tag…"
-            aria-label="Find or create a tag"
+            placeholder={t("pageTags.findOrCreatePlaceholder")}
+            aria-label={t("pageTags.findOrCreate")}
             className="border-border mb-1 w-full rounded border bg-transparent px-2 py-1 text-sm outline-none"
           />
           <div className="max-h-40 overflow-y-auto">
@@ -131,7 +136,7 @@ export function PageTags({ pageId }: { pageId: string }) {
                 className="hover:bg-accent text-muted-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-start text-sm"
               >
                 <Plus className="size-3.5" />
-                Create "{query.trim()}"
+                {t("pageTags.create", { name: query.trim() })}
               </button>
             )}
           </div>

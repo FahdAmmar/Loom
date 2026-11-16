@@ -135,6 +135,24 @@ describe("restoreVersion", () => {
     expect(currentBlocks[0].content.html).toBe("Old content");
   });
 
+  it("brings back the link of a page embed", async () => {
+    const host = makePage({ id: "page-host" });
+    const source = makePage({ id: "page-source" });
+    const embed = makeBlock("pageEmbed", { pageId: source.id }, { pageId: host.id });
+    seed([host, source], [embed]);
+    const version = await versionsApi.saveVersion(host.id);
+
+    const db = mockDb.read();
+    delete db.blocks[embed.id];
+    db.links = {};
+    mockDb.write(db);
+
+    await versionsApi.restoreVersion(version.id);
+
+    const links = Object.values(mockDb.read().links);
+    expect(links.map((l) => [l.sourcePageId, l.targetPageId])).toEqual([[host.id, source.id]]);
+  });
+
   it("saves a safety snapshot of the pre-restore state before overwriting", async () => {
     const page = makePage({ id: "page-1" });
     const block = makeBlock("paragraph", { html: "Version A" }, { pageId: page.id });
@@ -172,6 +190,25 @@ describe("restoreVersion", () => {
     for (const link of Object.values(db.links)) {
       if (link.sourceBlockId === block.id) delete db.links[link.id];
     }
+    mockDb.write(db);
+    expect(await linksApi.getBacklinks(target.id)).toEqual([]);
+
+    await versionsApi.restoreVersion(version.id);
+
+    const backlinks = await linksApi.getBacklinks(target.id);
+    expect(backlinks).toHaveLength(1);
+    expect(backlinks[0].sourcePage.id).toBe(source.id);
+  });
+
+  it("restores the link of a page embed, which has no text to read it from", async () => {
+    const target = makePage({ id: "page-target", title: "Target" });
+    const source = makePage({ id: "page-source" });
+    const block = makeBlock("pageEmbed", { pageId: target.id }, { pageId: source.id });
+    seed([target, source], [block]);
+    const version = await versionsApi.saveVersion(source.id);
+
+    const db = mockDb.read();
+    delete db.blocks[block.id];
     mockDb.write(db);
     expect(await linksApi.getBacklinks(target.id)).toEqual([]);
 

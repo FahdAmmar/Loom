@@ -1,17 +1,46 @@
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
+import { blockTextAttributes, headingLevelOf } from "@/features/editor/blockTextAttributes";
 import { SelectionToolbar } from "@/features/editor/components/SelectionToolbar";
-import { WikilinkMenu } from "@/features/editor/components/WikilinkMenu";
-import { PageLinkNode } from "@/features/editor/nodes/pageLinkNode";
-import { Highlight } from "@/features/editor/extensions/Highlight";
+import {
+  WikilinkMenu,
+  type WikilinkBlockStep,
+  type WikilinkHeadingStep,
+} from "@/features/editor/components/WikilinkMenu";
+import {
+  MissingLinkTarget,
+  setMissingLinkTargets,
+} from "@/features/editor/extensions/MissingLinkTarget";
+import { SearchHighlight } from "@/features/editor/extensions/SearchHighlight";
+import { useMissingBlockLinks } from "@/features/editor/useMissingBlockLinks";
+import { replaceEditorContent } from "@/features/editor/replaceEditorContent";
+import { focusEditorAt, type InitialFocus } from "@/features/editor/focusEditorAt";
+import { pageLinkPath } from "@/features/editor/nodes/pageLinkNode";
+import { createTextExtensions } from "@/features/editor/textExtensions";
 import { useEditorFocus } from "@/features/editor/useEditorFocus";
+import { usePageBlocks } from "@/features/editor/usePageBlocks";
+import { usePageHeadings } from "@/features/editor/usePageHeadings";
+import {
+  findLinkTargetPage,
+  suggestBlocks,
+  suggestHeadings,
+  suggestWikilinkPages,
+  type BlockSuggestion,
+} from "@/features/editor/wikilinkSuggestions";
 import { historyDirection, useRunHistory } from "@/features/editor/useHistoryShortcuts";
+import { useT } from "@/i18n/useT";
+import type { PageEmbedContent } from "@/lib/embeds";
+import { htmlToFindText } from "@/lib/findInPage";
+import type { OutlineItem } from "@/lib/outline";
+import { splitWikilinkQuery } from "@/lib/pageLink";
 import type { PasteData } from "@/lib/paste";
+import { opensInNewTab } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
+import { useEditorStore } from "@/stores/useEditorStore";
 import { usePageStore } from "@/stores/usePageStore";
+import { useTabsStore } from "@/stores/useTabsStore";
 import type { BlockType, Page } from "@/types/entities";
 
 export interface SlashState {
@@ -25,9 +54,11 @@ interface WikilinkState {
   query: string;
   coords?: { x: number; y: number };
   range?: { from: number; to: number };
+  /** Typed as `![[`: the choice embeds the page instead of linking to it. */
+  isEmbed?: boolean;
 }
 
-interface BlockTextEditorProps {
+export interface BlockTextEditorProps {
   blockId: string;
   html: string;
   placeholder?: string;
@@ -45,23 +76,9 @@ interface BlockTextEditorProps {
   onSlashKeyDown: (key: string) => boolean;
   onPaste?: (data: PasteData) => boolean;
   onEscape?: () => void;
+  /** Focus the editor as soon as it exists. Left out, it never takes focus by itself. */
+  initialFocus?: InitialFocus;
 }
-
-const WORKSPACE_ID = "default";
-
-// Headings here are Tiptap "paragraph" nodes wearing Tailwind classes, not
-// real <h1>-<h6> elements — Heading is disabled in StarterKit.configure
-// below because each block is its own independent Tiptap document with no
-// concept of "this document's h1 vs h2," and the app's own BlockType
-// already carries that meaning. Without something conveying heading
-// semantics, a screen reader has no way to navigate this page by heading
-// at all. `role="heading"` + `aria-level` gets that back without needing
-// to restructure how blocks render.
-const HEADING_LEVELS: Partial<Record<BlockType, number>> = {
-  heading1: 1,
-  heading2: 2,
-  heading3: 3,
-};
 
 export function BlockTextEditor({
   blockId,
@@ -78,17 +95,26 @@ export function BlockTextEditor({
   onSlashKeyDown,
   onPaste,
   onEscape,
+  initialFocus,
 }: BlockTextEditorProps) {
   const { register } = useEditorFocus();
   const navigate = useNavigate();
+  const t = useT();
+  // Name announced for an empty block: its placeholder, or a generic one for list items.
+  const contentLabel = t("editor.blockContent");
+  const emptyLabel = placeholder ?? contentLabel;
   const pagesById = usePageStore((s) => s.pagesById);
-  const [isEmpty, setIsEmpty] = useState(html.trim() === "");
+  const missingBlockIds = useMissingBlockLinks();
+  const [isEmpty, setIsEmpty] = useState(() => htmlToFindText(html) === "");
   const [wikilinkState, setWikilinkState] = useState<WikilinkState>({ open: false, query: "" });
   const [wikilinkActiveIndex, setWikilinkActiveIndex] = useState(0);
   const isSlashOpenRef = useRef(false);
   const isWikilinkOpenRef = useRef(false);
   // useEditor captures handlers once; the ref keeps paste on the latest callback.
   const editorRef = useRef<Editor | null>(null);
+  // The last text this editor produced (or started with). A different `html` prop means the
+  // block was changed from outside (find and replace, and its undo), not by typing here.
+  const lastEmittedHtmlRef = useRef(html);
   const runHistory = useRunHistory();
   const runHistoryRef = useRef(runHistory);
   const onPasteRef = useRef(onPaste);
@@ -99,44 +125,60 @@ export function BlockTextEditor({
     runHistoryRef.current = runHistory;
   });
 
-  const matchingPages = wikilinkState.open
-    ? Object.values(pagesById)
-        .filter((p) => p.title.toLowerCase().includes(wikilinkState.query.trim().toLowerCase()))
-        .slice(0, 8)
-    : [];
+  const allPages = wikilinkState.open ? Object.values(pagesById) : [];
+  const matchingPages = suggestWikilinkPages(allPages, wikilinkState.query);
+  // `[[Page#part` and `[[Page^part` are the heading and block steps, unless a page title itself
+  // contains that text ("C# notes").
+  const {
+    title: linkTitle,
+    heading: headingQuery,
+    block: blockQuery,
+  } = splitWikilinkQuery(wikilinkState.query);
+  const isLinkStep = wikilinkState.open && matchingPages.length === 0;
+  const isHeadingStep = isLinkStep && headingQuery !== null;
+  const isBlockStep = isLinkStep && blockQuery !== null && !wikilinkState.isEmbed;
+  const linkPage =
+    isHeadingStep || isBlockStep ? findLinkTargetPage(allPages, linkTitle) : null;
+  const pageHeadings = usePageHeadings(isHeadingStep ? (linkPage?.id ?? null) : null);
+  const pageBlocks = usePageBlocks(isBlockStep ? (linkPage?.id ?? null) : null);
+  const headingStep: WikilinkHeadingStep | null = isHeadingStep
+    ? {
+        page: linkPage,
+        headings: pageHeadings.items,
+        matches: suggestHeadings(pageHeadings.items, headingQuery ?? ""),
+        isLoading: pageHeadings.isLoading,
+      }
+    : null;
+  const blockMatches = useMemo(
+    () => (isBlockStep ? suggestBlocks(pageBlocks.blocks, blockQuery ?? "") : []),
+    [isBlockStep, pageBlocks.blocks, blockQuery],
+  );
+  const blockStep: WikilinkBlockStep | null = isBlockStep
+    ? {
+        page: linkPage,
+        matches: blockMatches,
+        isFiltered: (blockQuery ?? "").trim() !== "",
+        isLoading: pageBlocks.isLoading,
+      }
+    : null;
+  const optionCount = (headingStep ?? blockStep)?.matches.length ?? matchingPages.length;
 
-  const headingLevel = blockType ? HEADING_LEVELS[blockType] : undefined;
+  const headingLevel = headingLevelOf(blockType);
 
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({
-        heading: false,
-        bulletList: false,
-        orderedList: false,
-        listItem: false,
-        blockquote: false,
-        codeBlock: false,
-        horizontalRule: false,
-      }),
-      PageLinkNode,
-      Highlight,
+      ...createTextExtensions(),
+      SearchHighlight.configure({ blockId }),
+      MissingLinkTarget,
     ],
     content: html,
     editorProps: {
-      attributes: {
-        class: "outline-none",
-        dir: "auto",
-        // aria-label only while empty — once there's real content, no
-        // aria-label at all, so the accessible name comes from the actual
-        // text (aria-label unconditionally set, as this was before, always
-        // wins over text content: a screen reader would hear the
-        // placeholder — "Heading 1" — forever, never the real heading text).
-        ...(isEmpty ? { "aria-label": placeholder ?? "Block content" } : {}),
-        ...(headingLevel ? { role: "heading", "aria-level": String(headingLevel) } : {}),
-      },
-      handleClickOn: (_view, _pos, node) => {
+      attributes: blockTextAttributes({ isEmpty, emptyLabel, contentLabel, headingLevel }),
+      handleClickOn: (_view, _pos, node, _nodePos, event) => {
         if (node.type.name === "pageLink" && typeof node.attrs.pageId === "string") {
-          navigate(`/w/${WORKSPACE_ID}/p/${node.attrs.pageId}`, { viewTransition: true });
+          const path = pageLinkPath(node.attrs.pageId, node.attrs.blockId);
+          if (opensInNewTab(event)) useTabsStore.getState().openTab(path);
+          else navigate(path, { viewTransition: true });
           return true;
         }
         return false;
@@ -166,9 +208,7 @@ export function BlockTextEditor({
 
         if (isWikilinkOpenRef.current) {
           if (event.key === "ArrowDown") {
-            setWikilinkActiveIndex((i) =>
-              Math.min(i + 1, Math.max(matchingPages.length - 1, 0)),
-            );
+            setWikilinkActiveIndex((i) => Math.min(i + 1, Math.max(optionCount - 1, 0)));
             return true;
           }
           if (event.key === "ArrowUp") {
@@ -176,12 +216,21 @@ export function BlockTextEditor({
             return true;
           }
           if (event.key === "Enter") {
-            const page = matchingPages[wikilinkActiveIndex];
-            if (page) selectWikilink(page);
+            if (headingStep) {
+              const item = headingStep.matches[wikilinkActiveIndex];
+              if (item && headingStep.page) selectHeading(headingStep.page, item);
+            } else if (blockStep) {
+              const item = blockStep.matches[wikilinkActiveIndex];
+              if (item && blockStep.page) selectBlock(blockStep.page, item);
+            } else {
+              const page = matchingPages[wikilinkActiveIndex];
+              if (page) selectWikilink(page);
+            }
             return true;
           }
           if (event.key === "Escape") {
-            closeWikilink();
+            if (headingStep || blockStep) returnToPageList();
+            else closeWikilink();
             return true;
           }
         }
@@ -221,7 +270,9 @@ export function BlockTextEditor({
     onUpdate: ({ editor: e }) => {
       const text = e.getText();
       setIsEmpty(text === "");
-      onChange(e.getHTML());
+      const nextHtml = e.getHTML();
+      lastEmittedHtmlRef.current = nextHtml;
+      onChange(nextHtml);
 
       // Slash command — only meaningful at the very start of the block.
       if (text.startsWith("/")) {
@@ -245,7 +296,7 @@ export function BlockTextEditor({
         undefined,
         "\ufffc",
       );
-      const wikilinkMatch = /\[\[([^[\]]*)$/.exec(textBeforeCursor);
+      const wikilinkMatch = /(!?)\[\[([^[\]]*)$/.exec(textBeforeCursor);
       if (wikilinkMatch) {
         isWikilinkOpenRef.current = true;
         setWikilinkActiveIndex(0);
@@ -253,9 +304,10 @@ export function BlockTextEditor({
         const matchStart = $from.pos - wikilinkMatch[0].length;
         setWikilinkState({
           open: true,
-          query: wikilinkMatch[1],
+          query: wikilinkMatch[2],
           coords: { x: coords.left, y: coords.bottom },
           range: { from: matchStart, to: $from.pos },
+          isEmbed: wikilinkMatch[1] === "!",
         });
       } else if (isWikilinkOpenRef.current) {
         closeWikilink();
@@ -267,12 +319,49 @@ export function BlockTextEditor({
     editorRef.current = editor;
   }, [editor]);
 
+  useEffect(() => {
+    if (!editor || html === lastEmittedHtmlRef.current) return;
+    lastEmittedHtmlRef.current = html;
+    replaceEditorContent(editor, html);
+    setIsEmpty(editor.getText() === "");
+  }, [editor, html]);
+
   function closeWikilink() {
     isWikilinkOpenRef.current = false;
     setWikilinkState({ open: false, query: "" });
   }
 
+  /**
+   * `![[Page]]`: this block becomes the embed when nothing else is in it, otherwise the embed is
+   * added right below, so the text around the trigger stays where it is.
+   */
+  function embedPage(content: PageEmbedContent) {
+    const { range } = wikilinkState;
+    closeWikilink();
+    if (!editor || !range) return;
+    editor.chain().focus().deleteRange(range).run();
+
+    const store = useEditorStore.getState();
+    const block = store.blocksById[blockId];
+    if (!block) return;
+    if (editor.getText().trim() === "") {
+      void store.changeBlockType(blockId, "pageEmbed", { ...content });
+    } else {
+      void store.createBlock({
+        pageId: block.pageId,
+        type: "pageEmbed",
+        content: { ...content },
+        parentBlockId: block.parentBlockId,
+        afterBlockId: blockId,
+      });
+    }
+  }
+
   function selectWikilink(page: Page) {
+    if (wikilinkState.isEmbed) {
+      embedPage({ pageId: page.id });
+      return;
+    }
     const { range } = wikilinkState;
     closeWikilink();
     if (!editor || !range) return;
@@ -284,29 +373,88 @@ export function BlockTextEditor({
       .run();
   }
 
+  function selectHeading(page: Page, item: OutlineItem) {
+    if (wikilinkState.isEmbed) {
+      embedPage({ pageId: page.id, headingBlockId: item.blockId });
+      return;
+    }
+    const { range } = wikilinkState;
+    closeWikilink();
+    if (!editor || !range) return;
+    editor
+      .chain()
+      .focus()
+      .deleteRange(range)
+      .insertPageLink({
+        pageId: page.id,
+        title: page.title,
+        blockId: item.blockId,
+        heading: item.text,
+      })
+      .run();
+  }
+
+  function selectBlock(page: Page, item: BlockSuggestion) {
+    const { range } = wikilinkState;
+    closeWikilink();
+    if (!editor || !range) return;
+    editor
+      .chain()
+      .focus()
+      .deleteRange(range)
+      .insertPageLink({
+        pageId: page.id,
+        title: page.title,
+        blockId: item.blockId,
+        heading: item.label,
+        blockLink: true,
+      })
+      .run();
+  }
+
+  /** Escape in the heading or block step: drop the `#part` or `^part`, so `[[Page` lists pages again. */
+  function returnToPageList() {
+    const { range } = wikilinkState;
+    if (!editor || !range) return;
+    const separatorOffset = wikilinkState.query.search(/[#^]/);
+    const separatorStart = range.from + "[[".length + separatorOffset;
+    editor.chain().focus().deleteRange({ from: separatorStart, to: range.to }).run();
+  }
+
   useEffect(() => {
     if (!editor) return;
-    return register(blockId, () => editor.commands.focus("end"));
+    return register(blockId, () => focusEditorAt(editor, "end"));
   }, [editor, blockId, register]);
 
-  // Keeps role/aria-level/aria-label in sync with heading-level changes
-  // (slash-command conversion) and with the empty/non-empty transition,
-  // without recreating the whole editor instance — setOptions patches live
-  // config; a full recreate would drop cursor position and undo history
-  // for no reason.
+  const headingMissingHint = t("wikilink.headingMissing");
+  const blockMissingHint = t("wikilink.blockMissing");
+  useEffect(() => {
+    if (!editor) return;
+    setMissingLinkTargets(editor, {
+      missing: missingBlockIds,
+      hints: { heading: headingMissingHint, block: blockMissingHint },
+    });
+  }, [editor, missingBlockIds, headingMissingHint, blockMissingHint]);
+
+  // Keeps role/aria-level/aria-label in sync with heading-level changes (slash-command conversion)
+  // and with the empty/non-empty transition. setOptions patches the live editor; recreating it
+  // would drop the caret and the undo history.
   useEffect(() => {
     if (!editor) return;
     editor.setOptions({
       editorProps: {
-        attributes: {
-          class: "outline-none",
-          dir: "auto",
-          ...(isEmpty ? { "aria-label": placeholder ?? "Block content" } : {}),
-          ...(headingLevel ? { role: "heading", "aria-level": String(headingLevel) } : {}),
-        },
+        attributes: blockTextAttributes({ isEmpty, emptyLabel, contentLabel, headingLevel }),
       },
     });
-  }, [editor, headingLevel, placeholder, isEmpty]);
+  }, [editor, headingLevel, emptyLabel, contentLabel, isEmpty]);
+
+  // Layout effect: the caret must exist before the gesture that mounted this editor ends (iOS opens
+  // its keyboard only for focus inside the tap). Only the first value counts; a later change of
+  // the prop must never pull focus away from where the reader is.
+  const initialFocusRef = useRef(initialFocus);
+  useLayoutEffect(() => {
+    if (editor && initialFocusRef.current) focusEditorAt(editor, initialFocusRef.current);
+  }, [editor]);
 
   return (
     <div className="relative min-w-0 flex-1">
@@ -320,10 +468,15 @@ export function BlockTextEditor({
       {wikilinkState.open && wikilinkState.coords && (
         <WikilinkMenu
           pages={matchingPages}
+          query={wikilinkState.query}
           activeIndex={wikilinkActiveIndex}
           coords={wikilinkState.coords}
           onSelect={selectWikilink}
           onHoverIndex={setWikilinkActiveIndex}
+          headingStep={headingStep}
+          onSelectHeading={(item) => linkPage && selectHeading(linkPage, item)}
+          blockStep={blockStep}
+          onSelectBlock={(item) => linkPage && selectBlock(linkPage, item)}
         />
       )}
     </div>

@@ -19,3 +19,29 @@ export function normalizeLinkUrl(input: string): string | null {
     return null;
   }
 }
+
+/** A stored address longer than this is refused: it is never a real page and would bloat every backup. */
+export const MAX_WEB_URL_LENGTH = 2048;
+
+/**
+ * Like `normalizeLinkUrl`, but for a URL property: only `http:` and `https:` (no `mailto:`) and a
+ * bounded length. Returns the address to store, or `null` if it is not acceptable.
+ */
+export function normalizeWebUrl(input: string): string | null {
+  const href = normalizeLinkUrl(input);
+  if (href === null || href.length > MAX_WEB_URL_LENGTH) return null;
+  return /^https?:/i.test(href) ? href : null;
+}
+
+/**
+ * The part of a stored address worth showing in a cell: the host without a leading `www.`. An
+ * internationalised domain stays in its ASCII (punycode) form, which is also the form that makes
+ * look-alike domains visible. Anything that does not parse is returned unchanged.
+ */
+export function getUrlHost(href: string): string {
+  try {
+    return new URL(href).hostname.replace(/^www\./i, "") || href;
+  } catch {
+    return href;
+  }
+}

@@ -4,3 +4,9 @@ package-lock.json
 .kilo
 test-results
 playwright-report
+.claude/skills/emil-kowalski
+.claude/skills/hallmark
+.claude/skills/impeccable
+.claude/skills/taste-skill
+.claude/skills/security-guidance
+.claude/skills/typescript-lsp

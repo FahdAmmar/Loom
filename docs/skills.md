@@ -23,7 +23,7 @@ What you need to know to work on Loom, where each skill is used in the repositor
 | d3-force                    | Live graph layout                                            | `src/features/graph/`                               | [d3js.org/d3-force](https://d3js.org/d3-force)                                        |
 | dnd-kit                     | Drag-and-drop reordering, Kanban boards                      | `src/features/editor/`                              | [dndkit.com](https://dndkit.com)                                                      |
 | Markdown and ZIP processing | Page import and export                                       | `src/features/markdown/`                            | [marked.js.org](https://marked.js.org), [fflate](https://github.com/101arrowz/fflate) |
-| Fuzzy search                | Command palette and search filters                           | `src/features/search/`, `src/api/search.ts`         | [fusejs.io](https://www.fusejs.io)                                                    |
+| Fuzzy search                | Command palette and search filters                           | `src/features/search/`, `src/lib/searchIndex.ts`    | [fusejs.io](https://www.fusejs.io)                                                    |
 | Radix UI primitives         | Dropdown menus, accessible building blocks                   | `src/components/ui/`                                | [radix-ui.com](https://www.radix-ui.com)                                              |
 | i18n and RTL layout         | English and Arabic dictionaries, mirrored layout             | `src/i18n/`                                         | [`CHANGELOG.md` → Phase 1](CHANGELOG.md)                                              |
 | Web security                | Sanitizing stored HTML, validating backups, sandboxed embeds | `src/lib/html.ts`, `src/api/backupSchema.ts`        | [DOMPurify](https://github.com/cure53/DOMPurify), [zod.dev](https://zod.dev)          |
@@ -46,12 +46,13 @@ Everything here lives in `.claude/` (the location Claude Code requires) and is d
 
 ### Skills (slash commands)
 
-| Command                    | What it does                                                                                                 |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `/verify`                  | Runs the four gates in order and stops at the first failure: typecheck, lint, test, build                    |
-| `/review`                  | Reviews uncommitted changes against the architecture and style rules, using the `code-reviewer` agent        |
-| `/fix-issue [description]` | Reproduce, find the root cause, make the smallest fix, add a regression test, then `/verify`                 |
-| `/new-feature [name]`      | Scaffolds `src/features/<name>/` with `components/` and a `README.md`, following the feature-first structure |
+| Command                    | What it does                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `/verify`                  | Runs the four gates in order and stops at the first failure: typecheck, lint, test, build             |
+| `/review`                  | Reviews uncommitted changes against the architecture and style rules, using the `code-reviewer` agent |
+| `/fix-issue [description]` | Reproduce, find the root cause, make the smallest fix, add a regression test, then `/verify`          |
+| `/plan-feature [idea]`     | Writes a feature spec into `.claude/features/` from the template (a folder when the feature is large) |
+| `/feature [name]`          | Builds one spec from `.claude/features/`, reviews and verifies it, records it, then deletes the spec  |
 
 ### Agents
 
@@ -63,5 +64,6 @@ Everything here lives in `.claude/` (the location Claude Code requires) and is d
 
 ### Rules and hooks
 
-- **Rules** in `.claude/rules/`: `architecture.md`, `api-conventions.md`, `code-style.md`, `testing.md`.
-- **Hooks** in `.claude/hooks/`: `format-file.sh` runs Prettier on every edited file, and `validate-bash.sh` blocks a short list of clearly destructive shell commands.
+- **Rules** in `.claude/rules/`: `architecture.md`, `api-conventions.md`, `code-style.md`, `testing.md`, `frontend-only.md`, `md-size.md`, `features-workflow.md`, `product-vision.md`, `skills-map.md`. The last one says which design skill to use for which task.
+- **Feature specs** in `.claude/features/`: features that are not built yet, one file each (a folder when large). A spec is deleted when its feature is built.
+- **Hooks** in `.claude/hooks/`: `format-file.sh` runs Prettier on every edited file, `check-md-length.sh` warns when a rule, spec or agent file passes 200 lines, and `validate-bash.sh` blocks a short list of clearly destructive shell commands.

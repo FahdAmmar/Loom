@@ -7,7 +7,7 @@ export interface OutlineItem {
   text: string;
 }
 
-const HEADING_LEVELS: Partial<Record<BlockType, OutlineItem["level"]>> = {
+export const HEADING_LEVELS: Partial<Record<BlockType, OutlineItem["level"]>> = {
   heading1: 1,
   heading2: 2,
   heading3: 3,

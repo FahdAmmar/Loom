@@ -4,6 +4,7 @@ import { useRef, useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { MAX_UPLOAD_BYTES, readFileAsDataUrl } from "@/features/editor/uploads";
 import { useToast } from "@/hooks/useToast";
+import { useT } from "@/i18n/useT";
 
 interface FileBlockViewProps {
   url: string;
@@ -27,6 +28,7 @@ export function FileBlockView({
   onBackspaceEmpty,
 }: FileBlockViewProps) {
   const { toast } = useToast();
+  const t = useT();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setUploading] = useState(false);
 
@@ -36,7 +38,10 @@ export function FileBlockView({
     if (!file) return;
 
     if (file.size > MAX_UPLOAD_BYTES) {
-      toast(`Files must be under ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB.`, "error");
+      toast(
+        t("upload.fileTooLarge", { max: Math.round(MAX_UPLOAD_BYTES / 1024 / 1024) }),
+        "error",
+      );
       return;
     }
 
@@ -45,7 +50,7 @@ export function FileBlockView({
       const dataUrl = await readFileAsDataUrl(file);
       onChange({ url: dataUrl, name: file.name, size: file.size });
     } catch {
-      toast("Couldn't read that file.", "error");
+      toast(t("upload.readFailed"), "error");
     } finally {
       setUploading(false);
     }
@@ -56,7 +61,7 @@ export function FileBlockView({
       <div className="border-border flex flex-col gap-3 rounded-md border border-dashed p-4">
         <div className="text-muted-foreground flex items-center gap-2 text-sm">
           <Paperclip className="size-4" />
-          Attach a file
+          {t("file.attach")}
         </div>
 
         <input
@@ -81,7 +86,7 @@ export function FileBlockView({
           ) : (
             <Upload className="size-3.5" />
           )}
-          {isUploading ? "Uploading…" : "Upload a file"}
+          {t(isUploading ? "upload.uploading" : "upload.chooseFile")}
         </Button>
       </div>
     );
@@ -96,7 +101,7 @@ export function FileBlockView({
           download={name}
           className="text-foreground block truncate text-sm font-medium hover:underline"
         >
-          {name || "Untitled file"}
+          {name || t("file.untitled")}
         </a>
         {typeof size === "number" && (
           <p className="text-text-faint text-xs">{formatBytes(size)}</p>
@@ -105,7 +110,7 @@ export function FileBlockView({
       <button
         type="button"
         onClick={() => onChange({ url: "", name: undefined, size: undefined })}
-        aria-label="Remove attachment"
+        aria-label={t("file.remove")}
         className="text-muted-foreground hover:bg-accent flex size-7 shrink-0 items-center justify-center rounded opacity-0 group-hover:opacity-100"
       >
         <X className="size-3.5" />

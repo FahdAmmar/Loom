@@ -49,3 +49,45 @@ its own still shows the old shared preset (Not started / In progress /
 Published / Archived), so every existing property behaves exactly as before.
 If a property's current value stops being one of its options after an edit,
 it stays in the dropdown as an extra entry rather than silently vanishing.
+
+**Tabs and split view (task 3.1).** `PageActionsMenu` gained "Open in new tab"
+and, at 1024 px or wider, "Open in split view". `SplitPane` is the read-only
+second pane: it loads the page's blocks once, renders `pageToMarkdown` through
+`markdownToSafeHtml` (sanitized, links only with an explicit http, https or
+mailto scheme) and offers "Open here" (swap with the main page) and close.
+`PageRoute` lazy-loads it and keeps the same wrappers with or without it, so
+the editor is not remounted. The tab bar itself is not here: it lives in
+`layouts/TabBar.tsx`, with its logic in `lib/tabs.ts` and `stores/useTabsStore.ts`.
+Page links in the tree, Favorites, Recent and the backlinks panel use
+`hooks/tabLinkProps.ts` for the ⌘/Ctrl-click and middle-click behaviour.
+
+**Implemented (word count):**
+
+- `PageStats` — "Words: N · Reading time: about M min" under the page title.
+  Derived on every change from the open page's blocks (`countPageWords` in
+  `lib/stats.ts`, which uses `extractPlainText` and counts words with
+  `Intl.Segmenter`), never stored, and computed from a `useDeferredValue` copy
+  of the blocks so typing on a long page is never delayed. Code and math blocks
+  are left out (source text, not prose). It shows nothing for an empty page,
+  while the page is loading or while another page's blocks are still in the
+  editor store, and it is hidden when printing.
+
+**Implemented (aliases):**
+
+- `PageAliases` — a row of chips under the tags: each alias has a remove button
+  (24 px target) and "+ Alias" opens an input (Enter adds, Backspace on an empty
+  input removes the last, Escape closes, blur saves a non-empty draft). Rules live in the
+  pure `lib/aliases.ts` (`normalizeAliases`): trimmed, 1 to 80 characters, at most 10,
+  and no duplicate of the page's own title or of another alias, compared with
+  `normalizeForSearch` (case and diacritics ignored). A broken rule shows an inline
+  message and nothing is saved; `api/pages.ts` `setPageAliases` re-checks and answers 400.
+- Stored as the optional `Page.aliases`, so older data needs no migration; an empty list
+  removes the field. `duplicatePage` copies it (it spreads the source page), and the backup
+  schema accepts it (at most 10 entries of 80 characters, still optional).
+- Where an alias is used: search (`buildSearchIndex` adds a title document per alias; the
+  palette shows "Alias: JS"), the `[[` and `@` menu (`suggestWikilinkPages`, with the matched
+  alias in muted text) and unlinked mentions (`api/links.ts`, aliases of 3+ characters).
+  Two pages may share an alias; both are then offered.
+
+**Not done (aliases):** aliases in Markdown front matter on export or import, aliases as
+graph labels, and an alias in the page-title tab or breadcrumb.

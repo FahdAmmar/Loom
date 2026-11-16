@@ -68,7 +68,10 @@ export function Topbar() {
       >
         <Search className="size-3.5" />
         {t("topbar.search")}
-        <kbd className="border-border text-text-faint ms-1 rounded border px-1.5 py-0.5 font-mono text-[10px]">
+        <kbd
+          dir="ltr"
+          className="border-border text-text-faint ms-1 rounded border px-1.5 py-0.5 font-mono text-[10px]"
+        >
           ⌘K
         </kbd>
       </Button>

@@ -1,3 +1,4 @@
+import { isEmptyPropertyValue } from "@/lib/properties";
 import type { Page, PageProperty, PagePropertyType } from "@/types/entities";
 
 export interface DerivedColumn {
@@ -24,17 +25,25 @@ export function deriveTableColumns(properties: PageProperty[]): DerivedColumn[] 
   return [...columnByKey.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
+/** A multi-select sorts and groups by its first choice; an empty list is no value at all. */
+function singleValue(value: PageProperty["value"] | undefined): PageProperty["value"] {
+  if (Array.isArray(value)) return value[0] ?? null;
+  return value ?? null;
+}
+
 /**
  * Ascending comparator across every property value type: numbers compare
  * numerically, checkboxes compare as 0/1, and everything else (text,
  * select, and ISO "YYYY-MM-DD" dates, which sort correctly as plain
- * strings) compares alphabetically. `null`/missing values always sort
- * last, in either direction.
+ * strings) compares alphabetically. A multi-select stands for its first choice.
+ * `null`/missing values always sort last, in either direction.
  */
 export function comparePropertyValues(
   a: PageProperty["value"],
   b: PageProperty["value"],
 ): number {
+  a = singleValue(a);
+  b = singleValue(b);
   if (a == null && b == null) return 0;
   if (a == null) return 1;
   if (b == null) return -1;
@@ -63,7 +72,7 @@ export function sortPagesByColumn(
   const withValue: Page[] = [];
   const withoutValue: Page[] = [];
   for (const page of pages) {
-    (valueByPageId.get(page.id) == null ? withoutValue : withValue).push(page);
+    (singleValue(valueByPageId.get(page.id)) == null ? withoutValue : withValue).push(page);
   }
 
   withValue.sort((a, b) => {
@@ -80,16 +89,24 @@ export function sortPagesByColumn(
 /** The Name column isn't a property, so filters address it with this reserved key. */
 export const TITLE_FILTER_KEY = "__title";
 
-export type FilterOperator =
-  | "contains"
-  | "equals"
-  | "notEquals"
-  | "gt"
-  | "lt"
-  | "isEmpty"
-  | "isNotEmpty"
-  | "checked"
-  | "unchecked";
+export const FILTER_OPERATORS = [
+  "contains",
+  "equals",
+  "notEquals",
+  "gt",
+  "lt",
+  "isEmpty",
+  "isNotEmpty",
+  "checked",
+  "unchecked",
+] as const;
+
+export type FilterOperator = (typeof FILTER_OPERATORS)[number];
+
+export interface TableSort {
+  key: string;
+  direction: "asc" | "desc";
+}
 
 export interface TableFilter {
   id: string;
@@ -102,6 +119,9 @@ const OPERATORS_BY_TYPE: Record<PagePropertyType | "title", FilterOperator[]> = 
   title: ["contains", "equals"],
   text: ["contains", "equals", "notEquals", "isEmpty", "isNotEmpty"],
   select: ["equals", "notEquals", "isEmpty", "isNotEmpty"],
+  multiSelect: ["contains", "isEmpty", "isNotEmpty"],
+  url: ["contains", "isEmpty", "isNotEmpty"],
+  relation: ["contains", "isEmpty", "isNotEmpty"],
   number: ["equals", "gt", "lt", "isEmpty", "isNotEmpty"],
   date: ["equals", "gt", "lt", "isEmpty", "isNotEmpty"],
   checkbox: ["checked", "unchecked"],
@@ -121,7 +141,7 @@ function matchesFilter(
   type: PagePropertyType | "title",
   filter: TableFilter,
 ): boolean {
-  const empty = cell == null || cell === "";
+  const empty = isEmptyPropertyValue(cell);
   switch (filter.operator) {
     case "isEmpty":
       return empty;
@@ -143,8 +163,20 @@ function matchesFilter(
     return a === b;
   }
 
-  const have = empty ? "" : String(cell).toLowerCase();
+  // A relation is filtered by one page: the filter's value is that page's id, not text to look for.
+  if (type === "relation") return Array.isArray(cell) && cell.includes(wanted);
+
   const want = wanted.toLowerCase();
+  if (Array.isArray(cell)) {
+    // A multi-select matches when any one of its choices does.
+    const choices = cell.map((choice) => choice.toLowerCase());
+    if (filter.operator === "contains") return choices.some((choice) => choice.includes(want));
+    if (filter.operator === "equals") return choices.includes(want);
+    if (filter.operator === "notEquals") return !choices.includes(want);
+    return false;
+  }
+
+  const have = empty ? "" : String(cell).toLowerCase();
   switch (filter.operator) {
     case "contains":
       return have.includes(want);
@@ -212,8 +244,9 @@ export interface PageGroup {
 /**
  * Splits pages into groups by one column's value. Groups follow the
  * column's natural order (numbers numerically, text alphabetically), with
- * the "no value" group always last. Row order inside a group is preserved,
- * so a sort applied beforehand still holds.
+ * the "no value" group always last. A multi-select is grouped by its first
+ * choice. Row order inside a group is preserved, so a sort applied
+ * beforehand still holds.
  */
 export function groupPagesByColumn(
   pages: Page[],
@@ -226,8 +259,8 @@ export function groupPagesByColumn(
 
   const groups = new Map<PageProperty["value"], Page[]>();
   for (const page of pages) {
-    const raw = valueByPageId.get(page.id);
-    const value = raw === undefined || raw === "" ? null : raw;
+    const raw = singleValue(valueByPageId.get(page.id));
+    const value = raw === "" ? null : raw;
     const members = groups.get(value);
     if (members) members.push(page);
     else groups.set(value, [page]);
@@ -236,4 +269,93 @@ export function groupPagesByColumn(
   return [...groups.entries()]
     .map(([value, members]) => ({ value, pages: members }))
     .sort((a, b) => comparePropertyValues(a.value, b.value));
+}
+
+export const AGGREGATE_KINDS = [
+  "none",
+  "count",
+  "empty",
+  "sum",
+  "average",
+  "min",
+  "max",
+  "percentChecked",
+] as const;
+
+export type AggregateKind = (typeof AGGREGATE_KINDS)[number];
+
+/** The summary a column can show in the footer, by its type (the first entry, "none", is the default). */
+const AGGREGATES_BY_TYPE: Record<PagePropertyType, AggregateKind[]> = {
+  text: ["none", "count", "empty"],
+  select: ["none", "count", "empty"],
+  multiSelect: ["none", "count", "empty"],
+  url: ["none", "count", "empty"],
+  relation: ["none", "count", "empty"],
+  date: ["none", "count", "empty"],
+  number: ["none", "count", "empty", "sum", "average", "min", "max"],
+  checkbox: ["none", "percentChecked"],
+};
+
+export function aggregatesForType(type: PagePropertyType): AggregateKind[] {
+  return AGGREGATES_BY_TYPE[type];
+}
+
+/** The summary to show for a column: a stored choice that does not fit the column's type is ignored. */
+export function effectiveAggregate(
+  chosen: AggregateKind | undefined,
+  type: PagePropertyType,
+): AggregateKind {
+  return chosen && AGGREGATES_BY_TYPE[type].includes(chosen) ? chosen : "none";
+}
+
+/** One value per page for a column; `null` where the page has no such property. */
+export function columnValues(
+  pages: Page[],
+  properties: PageProperty[],
+  key: string,
+): PageProperty["value"][] {
+  const valueByPageId = new Map<string, PageProperty["value"]>(
+    properties.filter((p) => p.key === key).map((p) => [p.pageId, p.value]),
+  );
+  return pages.map((page) => valueByPageId.get(page.id) ?? null);
+}
+
+/**
+ * Summarises one column's values. Missing and blank cells count as empty, and the number
+ * summaries use only the cells that hold a finite number. `null` means there is nothing to show
+ * (no numbers to average, no rows to take a percentage of); a sum of nothing is 0.
+ * `percentChecked` is a fraction from 0 to 1 over all rows, so a row with no value is unchecked.
+ */
+export function aggregate(values: PageProperty["value"][], kind: AggregateKind): number | null {
+  const filled = values.filter((value) => !isEmptyPropertyValue(value)).length;
+  if (kind === "none") return null;
+  if (kind === "count") return filled;
+  if (kind === "empty") return values.length - filled;
+  if (kind === "percentChecked") {
+    if (values.length === 0) return null;
+    return values.filter((value) => value === true).length / values.length;
+  }
+
+  const numbers = values.filter(
+    (value): value is number => typeof value === "number" && Number.isFinite(value),
+  );
+  if (kind === "sum") return numbers.reduce((total, value) => total + value, 0);
+  if (numbers.length === 0) return null;
+  if (kind === "min") return Math.min(...numbers);
+  if (kind === "max") return Math.max(...numbers);
+  return numbers.reduce((total, value) => total + value, 0) / numbers.length;
+}
+
+/** Latin digits in either language, like the rest of the app (Arabic-Indic digits are task 6.4). */
+export function formatAggregate(
+  kind: AggregateKind,
+  value: number | null,
+  locale: string,
+): string {
+  if (value === null) return "—";
+  const options: Intl.NumberFormatOptions =
+    kind === "percentChecked"
+      ? { style: "percent", maximumFractionDigits: 0 }
+      : { maximumFractionDigits: 2 };
+  return new Intl.NumberFormat(`${locale}-u-nu-latn`, options).format(value);
 }

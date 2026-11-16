@@ -1,4 +1,4 @@
-import { mockDb, networkDelay } from "@/api/_mockDb";
+import { mockDb, networkDelay, type MockDb } from "@/api/_mockDb";
 import {
   buildSnippet,
   extractPageLinkIdsFromHtml,
@@ -18,10 +18,15 @@ export interface UnlinkedMentionResult {
   snippet: string;
 }
 
-/** Titles shorter than this are too generic to search for as plain text —
- * matching e.g. a two-letter page title against every block in the
+/** Titles and aliases shorter than this are too generic to search for as plain
+ * text — matching e.g. a two-letter page title against every block in the
  * workspace would surface mostly noise. */
 const MIN_MENTIONABLE_TITLE_LENGTH = 3;
+
+/** The names of a page that can be written in another page's text: its title and its aliases. */
+function pageNames(page: Page): string[] {
+  return [page.title, ...(page.aliases ?? [])].map((name) => name.trim()).filter(Boolean);
+}
 
 /**
  * Reconciles the Link table for one block: delete-then-recreate is simpler
@@ -52,6 +57,37 @@ export async function syncBlockLinks(
   }
 
   mockDb.write(db);
+}
+
+/**
+ * Replaces the edges a relation property draws, in `db` itself (the caller saves it), so the
+ * value and its edges are written in one step and never disagree. Like `syncBlockLinks`, it
+ * deletes and recreates: edge ids are derived data that nothing else refers to.
+ */
+export function syncPropertyLinks(
+  db: MockDb,
+  sourcePageId: string,
+  sourcePropertyId: string,
+  targetPageIds: readonly string[],
+): void {
+  removePropertyLinks(db, sourcePropertyId);
+  for (const targetPageId of new Set(targetPageIds)) {
+    if (targetPageId === sourcePageId) continue; // no self-links
+    const link: Link = {
+      id: `link-${crypto.randomUUID()}`,
+      sourcePageId,
+      targetPageId,
+      sourcePropertyId,
+    };
+    db.links[link.id] = link;
+  }
+}
+
+/** Deletes every edge a property drew (its value was cleared or the property was removed). */
+export function removePropertyLinks(db: MockDb, sourcePropertyId: string): void {
+  for (const link of Object.values(db.links)) {
+    if (link.sourcePropertyId === sourcePropertyId) delete db.links[link.id];
+  }
 }
 
 /** Pages that link TO this one — computed by filtering Link on targetPageId, never stored separately. */
@@ -87,7 +123,7 @@ export async function listAllLinks(): Promise<Link[]> {
 }
 
 /**
- * Pages that mention this page's title as plain text without an actual
+ * Pages that mention this page's title or one of its aliases as plain text without an actual
  * [[link]] to it — one snippet per page, from its first matching block. A
  * page that already links here anywhere is excluded entirely, even if it
  * also happens to mention the title again in plain text elsewhere.
@@ -98,8 +134,10 @@ export async function getUnlinkedMentions(pageId: string): Promise<UnlinkedMenti
   const targetPage = db.pages[pageId];
   if (!targetPage) return [];
 
-  const needle = targetPage.title.trim().toLowerCase();
-  if (needle.length < MIN_MENTIONABLE_TITLE_LENGTH) return [];
+  const needles = pageNames(targetPage)
+    .map((name) => name.toLowerCase())
+    .filter((name) => name.length >= MIN_MENTIONABLE_TITLE_LENGTH);
+  if (needles.length === 0) return [];
 
   const alreadyLinkedFrom = new Set(
     Object.values(db.links)
@@ -117,12 +155,13 @@ export async function getUnlinkedMentions(pageId: string): Promise<UnlinkedMenti
 
     for (const block of pageBlocks) {
       const text = extractPlainText(block);
-      const matchIndex = text.toLowerCase().indexOf(needle);
-      if (matchIndex === -1) continue;
+      const lowerText = text.toLowerCase();
+      const needle = needles.find((name) => lowerText.includes(name));
+      if (needle === undefined) continue;
       results.push({
         sourcePage: { id: page.id, title: page.title, icon: page.icon },
         sourceBlockId: block.id,
-        snippet: buildSnippet(text, matchIndex, needle.length),
+        snippet: buildSnippet(text, lowerText.indexOf(needle), needle.length),
       });
       break; // one mention per page is enough to surface it
     }
@@ -143,7 +182,17 @@ export async function linkifyMention(
   const targetPage = db.pages[targetPageId];
   if (!block || !targetPage || typeof block.content.html !== "string") return;
 
-  const nextHtml = insertWikilinkForMention(block.content.html, targetPageId, targetPage.title);
+  // The title is tried first, then each alias: the panel may have found the mention by an alias.
+  let nextHtml: string | null = null;
+  for (const name of pageNames(targetPage)) {
+    nextHtml = insertWikilinkForMention(
+      block.content.html,
+      targetPageId,
+      targetPage.title,
+      name,
+    );
+    if (nextHtml !== null) break;
+  }
   if (nextHtml === null) return; // mention was edited away since the panel loaded
 
   db.blocks[sourceBlockId] = { ...block, content: { ...block.content, html: nextHtml } };

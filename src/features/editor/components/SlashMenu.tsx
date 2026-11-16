@@ -1,4 +1,5 @@
 import type { SlashCommandDef } from "@/features/editor/constants";
+import { useT } from "@/i18n/useT";
 
 interface SlashMenuProps {
   commands: SlashCommandDef[];
@@ -15,6 +16,7 @@ export function SlashMenu({
   onSelect,
   onHoverIndex,
 }: SlashMenuProps) {
+  const t = useT();
   return (
     // A native <select> can't render icon+label rows, can't be positioned at
     // the text cursor, and can't stay open while the user keeps typing a
@@ -23,12 +25,12 @@ export function SlashMenu({
     <div
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
       role="listbox"
-      aria-label="Block type"
+      aria-label={t("slash.label")}
       className="border-border bg-popover text-popover-foreground fixed z-50 max-h-72 w-56 overflow-y-auto rounded-md border p-1 shadow-md"
       style={{ left: coords.x, top: coords.y + 6 }}
     >
       {commands.length === 0 ? (
-        <p className="text-muted-foreground px-2 py-1.5 text-sm">No matching block type.</p>
+        <p className="text-muted-foreground px-2 py-1.5 text-sm">{t("slash.noMatch")}</p>
       ) : (
         commands.map((command, index) => {
           const Icon = command.icon;
@@ -53,7 +55,7 @@ export function SlashMenu({
               }
             >
               <Icon className="size-3.5 shrink-0" />
-              {command.label}
+              {t(command.labelKey)}
             </button>
           );
         })

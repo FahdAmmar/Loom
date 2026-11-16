@@ -36,7 +36,7 @@ const NAV_ITEMS: { to: string; labelKey: MessageKey; icon: typeof Network }[] = 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const t = useT();
   return (
-    <nav className="flex flex-col gap-1 px-2">
+    <nav aria-label={t("nav.navigation")} className="flex flex-col gap-1 px-2">
       {NAV_ITEMS.map(({ to, labelKey, icon: Icon }) => (
         <NavLink
           viewTransition
@@ -45,7 +45,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
           onClick={onNavigate}
           className={({ isActive }) =>
             cn(
-              "text-muted-foreground hover:bg-accent hover:text-accent-foreground flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
+              "text-muted-foreground hover:bg-accent hover:text-accent-foreground flex items-center gap-3 rounded-md px-3 py-1.5 text-sm transition-colors",
               isActive && "bg-secondary text-secondary-foreground font-medium",
             )
           }
@@ -87,12 +87,18 @@ function SettingsLink({
 /** Shared body for the desktop rail and the mobile drawer. */
 function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   return (
-    <div className="flex h-full flex-col gap-4 overflow-y-auto py-3">
-      <FavoritesList onNavigate={onNavigate} />
-      <RecentsList onNavigate={onNavigate} />
-      <DailyNotesList onNavigate={onNavigate} />
-      <PageTree onNavigate={onNavigate} />
-      <NavList onNavigate={onNavigate} />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-3">
+        <FavoritesList onNavigate={onNavigate} />
+        <RecentsList onNavigate={onNavigate} />
+        <DailyNotesList onNavigate={onNavigate} />
+        <PageTree onNavigate={onNavigate} />
+      </div>
+      {/* Pinned so Tags, Templates and Trash are always reachable; on a very short
+          window it caps at 45% and scrolls itself, so the page tree keeps its room. */}
+      <div className="border-border max-h-[45%] shrink-0 overflow-y-auto border-t py-2">
+        <NavList onNavigate={onNavigate} />
+      </div>
     </div>
   );
 }

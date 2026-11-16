@@ -2,17 +2,27 @@ import type { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical } from "lucide-react";
 
-import { BlockTextEditor } from "@/features/editor/components/BlockTextEditor";
+import { todayDateKey } from "@/api/dailyNotes";
+import { TaskMetaControls } from "@/components/TaskMetaControls";
+import { LazyBlockText } from "@/features/editor/components/LazyBlockText";
 import type { BlockEditingHandlers } from "@/features/editor/types";
 import { SELECTED_BLOCK_CLASS, useBlockSelectable } from "@/features/editor/useBlockSelectable";
 import { useT } from "@/i18n/useT";
+import { extractPlainText } from "@/lib/blocks";
+import { isValidDateKey } from "@/lib/dateKey";
+import { isTaskPriority, type TaskMetaPatch } from "@/lib/tasks";
+import { detectTextDirection } from "@/lib/textDirection";
 import { cn } from "@/lib/utils";
 import type { Block } from "@/types/entities";
 
 interface ListItemViewProps extends BlockEditingHandlers {
-  block: Block & { content: { html?: string; checked?: boolean } };
+  block: Block & {
+    content: { html?: string; checked?: boolean; due?: unknown; priority?: unknown };
+  };
   numberInList?: number;
   onToggleChecked?: () => void;
+  /** Only checklist items get a due date and priority. */
+  onChangeTaskMeta?: (patch: TaskMetaPatch) => void;
   sortable: ReturnType<typeof useSortable>;
 }
 
@@ -20,6 +30,7 @@ export function ListItemView({
   block,
   numberInList,
   onToggleChecked,
+  onChangeTaskMeta,
   sortable,
   ...handlers
 }: ListItemViewProps) {
@@ -33,10 +44,11 @@ export function ListItemView({
     <li
       ref={setNodeRef}
       data-block-id={block.id}
+      dir={detectTextDirection(extractPlainText(block))}
       style={style}
       {...captureProps}
       className={cn(
-        "group/item marker:text-text-faint -ms-6 flex items-start gap-1 py-0.5 ps-6",
+        "group/item marker:text-text-faint -ms-6 flex flex-wrap items-start gap-1 py-0.5 ps-6",
         isDragging && "opacity-40",
         isSelected && SELECTED_BLOCK_CLASS,
       )}
@@ -56,7 +68,7 @@ export function ListItemView({
             type="checkbox"
             checked={Boolean(block.content.checked)}
             onChange={onToggleChecked}
-            aria-label={block.content.checked ? "Mark as not done" : "Mark as done"}
+            aria-label={t(block.content.checked ? "list.markNotDone" : "list.markDone")}
             className="mt-1.5 size-3.5 shrink-0 cursor-pointer accent-[var(--brand-mint)]"
           />
         ) : block.type === "numberedList" ? (
@@ -67,13 +79,26 @@ export function ListItemView({
           <span className="bg-text-faint mt-2.5 size-1.5 shrink-0 rounded-full" />
         )}
       </span>
-      <BlockTextEditor
+      <LazyBlockText
         blockId={block.id}
         html={html}
-        placeholder={block.type === "checklist" ? "To-do" : "List item"}
+        placeholder={t(
+          block.type === "checklist" ? "list.todoPlaceholder" : "list.itemPlaceholder",
+        )}
         className={cn(block.content.checked && "text-muted-foreground line-through")}
         {...handlers}
       />
+      {block.type === "checklist" && onChangeTaskMeta && (
+        <TaskMetaControls
+          quiet
+          due={isValidDateKey(block.content.due) ? block.content.due : null}
+          priority={isTaskPriority(block.content.priority) ? block.content.priority : null}
+          checked={Boolean(block.content.checked)}
+          todayKey={todayDateKey()}
+          onChange={onChangeTaskMeta}
+          className="w-full ps-9 sm:w-auto sm:ps-0"
+        />
+      )}
     </li>
   );
 }

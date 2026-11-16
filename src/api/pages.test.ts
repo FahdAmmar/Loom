@@ -4,6 +4,7 @@ import { ApiError } from "@/api/client";
 import { mockDb } from "@/api/_mockDb";
 import * as blocksApi from "@/api/blocks";
 import * as pagesApi from "@/api/pages";
+import * as propertiesApi from "@/api/pageProperties";
 
 // A workspace id distinct from "default" so these tests are fully isolated
 // from the app's built-in demo content, which auto-seeds the first time
@@ -205,6 +206,41 @@ describe("movePage", () => {
 
     const pages = await pagesApi.listPages(WS);
     expect(pages.find((p) => p.id === child.id)?.parentId).toBeNull();
+  });
+
+  // The index a caller sends counts the pages it can see, so a trashed sibling must not use one up.
+  it("counts only live siblings when placing a page, even with a trashed one in between", async () => {
+    const parent = await pagesApi.createPage({ workspaceId: WS, parentId: null });
+    const a = await pagesApi.createPage({ workspaceId: WS, parentId: parent.id });
+    const trashed = await pagesApi.createPage({ workspaceId: WS, parentId: parent.id });
+    const c = await pagesApi.createPage({ workspaceId: WS, parentId: parent.id });
+    const d = await pagesApi.createPage({ workspaceId: WS, parentId: parent.id });
+    await pagesApi.deletePage(trashed.id);
+
+    // Visible order is a, c, d. Among the others (c, d), index 1 means "after c".
+    await pagesApi.movePage(a.id, parent.id, 1);
+
+    const live = (await pagesApi.listPages(WS))
+      .filter((p) => p.parentId === parent.id)
+      .sort((x, y) => x.order - y.order);
+    expect(live.map((p) => p.id)).toEqual([c.id, a.id, d.id]);
+  });
+
+  it("keeps a trashed sibling in the list so it comes back in the same place", async () => {
+    const parent = await pagesApi.createPage({ workspaceId: WS, parentId: null });
+    const a = await pagesApi.createPage({ workspaceId: WS, parentId: parent.id });
+    const trashed = await pagesApi.createPage({ workspaceId: WS, parentId: parent.id });
+    const c = await pagesApi.createPage({ workspaceId: WS, parentId: parent.id });
+    await pagesApi.deletePage(trashed.id);
+
+    await pagesApi.movePage(c.id, parent.id, 0);
+    await pagesApi.restorePage(trashed.id);
+
+    const all = (await pagesApi.listPages(WS))
+      .filter((p) => p.parentId === parent.id)
+      .sort((x, y) => x.order - y.order);
+    expect(all.map((p) => p.id)).toEqual([c.id, a.id, trashed.id]);
+    expect(all.map((p) => p.order)).toEqual([0, 1, 2]);
   });
 
   it("rejects moving a page inside itself", async () => {
@@ -459,6 +495,56 @@ describe("trash", () => {
   });
 });
 
+describe("relations and the trash", () => {
+  async function setUp() {
+    const row = await pagesApi.createPage({ workspaceId: WS, parentId: null, title: "Row" });
+    const gone = await pagesApi.createPage({ workspaceId: WS, parentId: null, title: "Gone" });
+    const kept = await pagesApi.createPage({ workspaceId: WS, parentId: null, title: "Kept" });
+    const property = await propertiesApi.addProperty(row.id, "Project", "relation");
+    await propertiesApi.updatePropertyValue(property.id, [gone.id, kept.id]);
+    return { row, gone, kept, property };
+  }
+
+  it("keeps the id while the page is only in the trash", async () => {
+    const { gone, property } = await setUp();
+    await pagesApi.deletePage(gone.id);
+    expect(mockDb.read().pageProperties[property.id]?.value).toContain(gone.id);
+  });
+
+  it("takes the id out of other rows when the page is deleted for good", async () => {
+    const { gone, kept, property } = await setUp();
+    await pagesApi.deletePage(gone.id);
+    await pagesApi.permanentlyDeletePage(gone.id);
+
+    const db = mockDb.read();
+    expect(db.pageProperties[property.id]?.value).toEqual([kept.id]);
+    const edges = Object.values(db.links).filter(
+      (link) => link.sourcePropertyId === property.id,
+    );
+    expect(edges.map((link) => link.targetPageId)).toEqual([kept.id]);
+  });
+
+  it("stores null when the last page of a relation is deleted for good", async () => {
+    const { gone, kept, property } = await setUp();
+    await propertiesApi.updatePropertyValue(property.id, [gone.id]);
+    await pagesApi.deletePage(gone.id);
+    await pagesApi.emptyTrash(WS);
+
+    expect(mockDb.read().pageProperties[property.id]?.value).toBeNull();
+    expect(mockDb.read().pages[kept.id]).toBeDefined();
+  });
+
+  it("removes a row's own relation edges when the row is deleted for good", async () => {
+    const { row, property } = await setUp();
+    await pagesApi.deletePage(row.id);
+    await pagesApi.permanentlyDeletePage(row.id);
+    const edges = Object.values(mockDb.read().links).filter(
+      (link) => link.sourcePropertyId === property.id,
+    );
+    expect(edges).toEqual([]);
+  });
+});
+
 describe("getPageDeletionSnapshot / restorePagesFromSnapshot", () => {
   it("restores a deleted page (and a deleted descendant) with the same ids, undoing deletePage", async () => {
     const parent = await pagesApi.createPage({
@@ -498,5 +584,68 @@ describe("updatePageCover", () => {
 
   it("rejects an unknown page", async () => {
     await expect(pagesApi.updatePageCover("missing", "mint")).rejects.toThrow(ApiError);
+  });
+});
+
+describe("setPageAliases", () => {
+  async function newPage(title = "JavaScript") {
+    return pagesApi.createPage({ workspaceId: WS, parentId: null, title });
+  }
+
+  it("saves cleaned aliases and bumps updatedAt", async () => {
+    const page = await newPage();
+    const updated = await pagesApi.setPageAliases(page.id, ["  JS ", "ECMAScript"]);
+
+    expect(updated.aliases).toEqual(["JS", "ECMAScript"]);
+    expect(updated.updatedAt >= page.updatedAt).toBe(true);
+    const [stored] = (await pagesApi.listPages(WS)).filter((p) => p.id === page.id);
+    expect(stored?.aliases).toEqual(["JS", "ECMAScript"]);
+  });
+
+  it("removes the field when the list is emptied", async () => {
+    const page = await newPage();
+    await pagesApi.setPageAliases(page.id, ["JS"]);
+    const cleared = await pagesApi.setPageAliases(page.id, []);
+
+    expect("aliases" in cleared).toBe(false);
+  });
+
+  it("rejects an invalid list with a 400 and keeps the old aliases", async () => {
+    const page = await newPage();
+    await pagesApi.setPageAliases(page.id, ["JS"]);
+
+    await expect(pagesApi.setPageAliases(page.id, ["JS", "js"])).rejects.toMatchObject({
+      name: "ApiError",
+      status: 400,
+    });
+    await expect(pagesApi.setPageAliases(page.id, ["javascript"])).rejects.toBeInstanceOf(
+      ApiError,
+    );
+    const [stored] = (await pagesApi.listPages(WS)).filter((p) => p.id === page.id);
+    expect(stored?.aliases).toEqual(["JS"]);
+  });
+
+  it("rejects an unknown page with a 404", async () => {
+    await expect(pagesApi.setPageAliases("missing", ["JS"])).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it("is copied by duplicatePage", async () => {
+    const page = await newPage();
+    await pagesApi.setPageAliases(page.id, ["JS"]);
+    const copy = await pagesApi.duplicatePage(page.id);
+
+    expect(copy.aliases).toEqual(["JS"]);
+  });
+
+  it("survives a trip through the trash", async () => {
+    const page = await newPage();
+    await pagesApi.setPageAliases(page.id, ["JS"]);
+    await pagesApi.deletePage(page.id);
+    await pagesApi.restorePage(page.id);
+
+    const [stored] = (await pagesApi.listPages(WS)).filter((p) => p.id === page.id);
+    expect(stored?.aliases).toEqual(["JS"]);
   });
 });

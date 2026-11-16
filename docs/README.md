@@ -23,7 +23,7 @@ Each feature keeps its guide next to its code, as the feature-first structure in
 | [pages](../src/features/pages/README.md)         | Page tree rows and page-level actions                                                       |
 | [workspace](../src/features/workspace/README.md) | Sidebar page tree and workspace UI                                                          |
 | [graph](../src/features/graph/README.md)         | Force-directed global and local graph                                                       |
-| [database](../src/features/database/README.md)   | Table view of a page's sub-pages, with sorting, filters and grouping                        |
+| [database](../src/features/database/README.md)   | Table, board, calendar and gallery views of a page's sub-pages, with sorting, filters       |
 | [search](../src/features/search/README.md)       | Command palette and fuzzy search                                                            |
 | [markdown](../src/features/markdown/README.md)   | Page to Markdown export and Markdown import                                                 |
 | [templates](../src/features/templates/README.md) | Saving pages as templates and creating pages from them                                      |
@@ -41,6 +41,7 @@ docs/
 ├── screenshots/             Images used by the root README
 └── assets/                  Source artwork that is not shipped in the build
 .claude/                     Claude Code configuration (rules, agents, skills, hooks)
+.claude/features/            Specs of features not built yet; each is deleted when built
 src/features/<name>/README.md   Feature guide, next to the code it describes
 src/test/README.md              Testing guide, next to the test setup
 ```

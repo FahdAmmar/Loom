@@ -1,8 +1,17 @@
 import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 
+import { CalendarMonthNav } from "@/components/CalendarMonthNav";
 import { useT } from "@/i18n/useT";
-import { buildMonthGrid, firstWeekday, shiftMonth, toDateKey } from "@/lib/calendar";
+import {
+  buildMonthGrid,
+  firstWeekday,
+  formatDateKey,
+  monthTitle,
+  shiftMonth,
+  toDateKey,
+  weekdayName,
+  weekdayOrder,
+} from "@/lib/calendar";
 import { cn } from "@/lib/utils";
 
 interface DailyNotesCalendarProps {
@@ -15,16 +24,6 @@ interface DailyNotesCalendarProps {
   onSelectDate: (dateKey: string) => void;
 }
 
-const DAYS_IN_WEEK = 7;
-// 4 Jan 2026 is a Sunday; adding the weekday index gives a base for names.
-const SUNDAY_BASE = new Date(2026, 0, 4);
-
-function weekdayName(weekday: number, locale: string, style: "narrow" | "long"): string {
-  const date = new Date(SUNDAY_BASE);
-  date.setDate(SUNDAY_BASE.getDate() + weekday);
-  return date.toLocaleDateString(locale, { weekday: style });
-}
-
 export function DailyNotesCalendar({
   locale,
   noteDates,
@@ -32,7 +31,6 @@ export function DailyNotesCalendar({
   todayKey,
   onSelectDate,
 }: DailyNotesCalendarProps) {
-  const t = useT();
   const [year, month] = (activeDate ?? todayKey).split("-").map(Number);
   const [view, setView] = useState({ year, monthIndex: month - 1 });
 
@@ -41,14 +39,7 @@ export function DailyNotesCalendar({
     () => buildMonthGrid(view.year, view.monthIndex, weekStart),
     [view, weekStart],
   );
-  const weekdays = Array.from(
-    { length: DAYS_IN_WEEK },
-    (_, i) => (weekStart + i) % DAYS_IN_WEEK,
-  );
-  const monthTitle = new Date(view.year, view.monthIndex, 1).toLocaleDateString(locale, {
-    month: "long",
-    year: "numeric",
-  });
+  const weekdays = weekdayOrder(weekStart);
 
   function move(delta: number) {
     setView((current) => shiftMonth(current.year, current.monthIndex, delta));
@@ -56,27 +47,12 @@ export function DailyNotesCalendar({
 
   return (
     <div className="px-2">
-      <div className="mb-1 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => move(-1)}
-          aria-label={t("calendar.previous")}
-          className="text-muted-foreground hover:bg-accent flex size-6 items-center justify-center rounded"
-        >
-          <ChevronLeft className="size-3.5 rtl:-scale-x-100" />
-        </button>
-        <span className="text-foreground text-xs font-medium" aria-live="polite">
-          {monthTitle}
-        </span>
-        <button
-          type="button"
-          onClick={() => move(1)}
-          aria-label={t("calendar.next")}
-          className="text-muted-foreground hover:bg-accent flex size-6 items-center justify-center rounded"
-        >
-          <ChevronRight className="size-3.5 rtl:-scale-x-100" />
-        </button>
-      </div>
+      <CalendarMonthNav
+        className="mb-1"
+        title={monthTitle(view.year, view.monthIndex, locale)}
+        onPrevious={() => move(-1)}
+        onNext={() => move(1)}
+      />
 
       <table className="w-full table-fixed border-collapse text-center text-xs">
         <thead>
@@ -139,10 +115,7 @@ function DayButton({
   onSelect,
 }: DayButtonProps) {
   const t = useT();
-  const [year, month, dayOfMonth] = dateKey.split("-").map(Number);
-  const fullDate = new Date(year, month - 1, dayOfMonth).toLocaleDateString(locale, {
-    dateStyle: "full",
-  });
+  const fullDate = formatDateKey(dateKey, locale);
   const label = hasNote ? `${fullDate} — ${t("calendar.hasNote")}` : fullDate;
 
   return (

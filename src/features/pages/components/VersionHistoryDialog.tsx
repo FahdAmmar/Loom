@@ -8,6 +8,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/useToast";
 import { useEditorStore } from "@/stores/useEditorStore";
 import type { PageVersion } from "@/types/entities";
+import { useT } from "@/i18n/useT";
 
 interface VersionHistoryDialogProps {
   pageId: string;
@@ -21,6 +22,7 @@ const TIME_FORMAT: Intl.DateTimeFormatOptions = {
 };
 
 export function VersionHistoryDialog({ pageId, open, onClose }: VersionHistoryDialogProps) {
+  const t = useT();
   const { toast } = useToast();
   const loadBlocks = useEditorStore((s) => s.loadBlocks);
   const [versions, setVersions] = useState<PageVersion[] | null>(null);
@@ -39,7 +41,7 @@ export function VersionHistoryDialog({ pageId, open, onClose }: VersionHistoryDi
     try {
       const version = await pageVersionsApi.saveVersion(pageId);
       setVersions((current) => [version, ...(current ?? [])]);
-      toast("Saved a version of this page.", "success");
+      toast(t("versions.saved"), "success");
     } finally {
       setSaving(false);
     }
@@ -55,7 +57,7 @@ export function VersionHistoryDialog({ pageId, open, onClose }: VersionHistoryDi
       await loadBlocks(pageId);
       const refreshed = await pageVersionsApi.listVersions(pageId);
       setVersions(refreshed);
-      toast("Restored that version. The state just before is saved too.", "success");
+      toast(t("versions.restored"), "success");
     } finally {
       setRestoringId(null);
     }
@@ -66,26 +68,28 @@ export function VersionHistoryDialog({ pageId, open, onClose }: VersionHistoryDi
       <Dialog
         open={open}
         onClose={onClose}
-        aria-label="Version history"
+        aria-label={t("versions.title")}
         className="max-h-[80vh]"
       >
         <div className="flex items-center justify-between border-b px-4 py-3">
           <h2 className="flex items-center gap-2 text-sm font-medium">
             <History className="size-4" />
-            Version history
+            {t("versions.title")}
           </h2>
           <Button size="sm" variant="outline" onClick={handleSaveVersion} disabled={isSaving}>
             <Save className="size-3.5" />
-            Save a version
+            {t("versions.save")}
           </Button>
         </div>
 
         <div className="max-h-[60vh] overflow-y-auto p-2">
           {versions === null ? (
-            <div className="text-muted-foreground px-2 py-6 text-center text-sm">Loading…</div>
+            <div className="text-muted-foreground px-2 py-6 text-center text-sm">
+              {t("common.loading")}
+            </div>
           ) : versions.length === 0 ? (
             <div className="text-muted-foreground px-2 py-6 text-center text-sm">
-              No saved versions yet. Save one to create a checkpoint you can come back to.
+              {t("versions.empty")}
             </div>
           ) : (
             <ul className="flex flex-col gap-1">
@@ -112,7 +116,7 @@ export function VersionHistoryDialog({ pageId, open, onClose }: VersionHistoryDi
                     onClick={() => setConfirmingRestore(version)}
                   >
                     <RotateCcw className="size-3.5" />
-                    Restore
+                    {t("common.restore")}
                   </Button>
                 </li>
               ))}
@@ -123,9 +127,9 @@ export function VersionHistoryDialog({ pageId, open, onClose }: VersionHistoryDi
 
       <ConfirmDialog
         open={confirmingRestore !== null}
-        title="Restore this version?"
-        description="This replaces the page's current content. The state just before restoring is saved automatically, so this is never a dead end."
-        confirmLabel="Restore"
+        title={t("versions.restoreTitle")}
+        description={t("versions.restoreDescription")}
+        confirmLabel={t("common.restore")}
         onConfirm={handleConfirmRestore}
         onCancel={() => setConfirmingRestore(null)}
       />
