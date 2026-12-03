@@ -1,4 +1,5 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "allow": [
       "Bash(npm run dev)",
@@ -8,12 +9,47 @@
       "Bash(npm run test:watch)",
       "Bash(npm run build)",
       "Bash(npm run format:check)",
+      "Bash(npm run test:e2e)",
+      "Bash(npm run test:e2e -- *)",
+      "Bash(npx vitest run *)",
+      "Bash(node .claude/hooks/check-md-length.mjs *)",
+      "Bash(wc -l *)",
       "Bash(git status)",
       "Bash(git diff *)",
       "Bash(git log *)"
     ],
-    "ask": ["Bash(git push *)", "Bash(npm install *)"],
-    "deny": ["Read(./.env)", "Read(./.env.*)"]
+    "ask": [
+      "Bash(git push *)",
+      "Bash(npm install *)",
+      "Bash(npm update *)",
+      "Bash(npm audit fix *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Edit(./package-lock.json)",
+      "Write(./package-lock.json)",
+      "Edit(./dist/**)",
+      "Write(./dist/**)"
+    ]
+  },
+  "enabledPlugins": {
+    "typescript-lsp@claude-plugins-official": true,
+    "security-guidance@claude-plugins-official": true
+  },
+  "skillOverrides": {
+    "emil-design-eng": "name-only",
+    "animate": "name-only",
+    "apple-design": "name-only",
+    "gestures": "name-only",
+    "choreograph": "name-only",
+    "find-animation-opportunities": "name-only",
+    "remove-animations": "name-only",
+    "improve-animations": "name-only",
+    "animation-vocabulary": "name-only",
+    "hallmark": "user-invocable-only",
+    "taste-skill": "user-invocable-only",
+    "design-taste-frontend": "user-invocable-only"
   },
   "hooks": {
     "PreToolUse": [
@@ -22,7 +58,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/validate-bash.sh"
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/validate-bash.mjs\""
           }
         ]
       }
@@ -33,11 +69,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/format-file.sh"
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/format-file.mjs\""
           },
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/check-md-length.sh"
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/check-md-length.mjs\""
           }
         ]
       }

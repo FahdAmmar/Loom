@@ -9,11 +9,12 @@ import { WorkspaceHome } from "@/features/workspace/components/WorkspaceHome";
 import { usePageStore } from "@/stores/usePageStore";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useT } from "@/i18n/useT";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 export function WorkspaceRoute() {
   const t = useT();
   useDocumentTitle(t("home.title"));
-  const { workspaceId } = useParams();
+  const workspaceId = useParams().workspaceId ?? WORKSPACE_ID;
   const pagesById = usePageStore((s) => s.pagesById);
   const isLoading = usePageStore((s) => s.isLoading);
   const createPage = usePageStore((s) => s.createPage);
@@ -25,7 +26,7 @@ export function WorkspaceRoute() {
   if (isLoading) return null;
 
   async function handleNewPage() {
-    const page = await createPage(workspaceId ?? "default", null);
+    const page = await createPage(workspaceId, null);
     navigate(`/w/${workspaceId}/p/${page.id}`, { viewTransition: true });
   }
 
@@ -33,7 +34,7 @@ export function WorkspaceRoute() {
     setResetting(true);
     await backupApi.resetWorkspaceToDemoContent();
     // A full reload guarantees every store reflects the freshly-loaded data.
-    window.location.assign(`/w/${workspaceId ?? "default"}`);
+    window.location.assign(`/w/${workspaceId}`);
   }
 
   if (!hasPages) {
@@ -62,5 +63,5 @@ export function WorkspaceRoute() {
     );
   }
 
-  return <WorkspaceHome workspaceId={workspaceId ?? "default"} onNewPage={handleNewPage} />;
+  return <WorkspaceHome workspaceId={workspaceId} onNewPage={handleNewPage} />;
 }

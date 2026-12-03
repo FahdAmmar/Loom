@@ -14,3 +14,16 @@ Vitest + Testing Library, `jsdom` environment (`vite.config.ts` → `test.enviro
 - **Style**: `describe`/`it` from `vitest`, one behavior per `it`, and a comment on a test only when the _reason_ for a tricky case isn't obvious from its description (see `tree.test.ts` for the pattern).
 - **Zustand stores**: test the store's actions and resulting state, not internal implementation — reset store state between tests rather than sharing state across `it` blocks.
 - Every new bug fix gets a regression test in the same PR/turn as the fix, added _before_ you consider the fix done.
+
+## Test layers
+
+| Layer            | Where                              | Purpose                                                 |
+| ---------------- | ---------------------------------- | ------------------------------------------------------- |
+| Unit and store   | `src/**/*.test.ts`                 | Pure logic, stores, API layer                           |
+| Component        | `src/**/*.test.tsx`                | Rendering and interaction with Testing Library          |
+| Accessibility    | `src/test/a11y.test.tsx`           | axe-core on interactive components (`accessibility.md`) |
+| i18n             | `src/i18n/*.test.ts`               | Key parity, no hardcoded strings (`i18n-rtl.md`)        |
+| Security headers | `src/test/securityHeaders.test.ts` | CSP kept identical in both header files                 |
+| End to end       | `e2e/*.e2e.ts`                     | Whole flows in Chromium (`e2e-testing.md`, `/e2e`)      |
+
+Never weaken, skip or delete a test to get a green run. If a test is wrong, fix it and say why.

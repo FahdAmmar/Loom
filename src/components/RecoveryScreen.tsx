@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { useBackupDownload } from "@/hooks/useBackupDownload";
 import { useT } from "@/i18n/useT";
+import { WORKSPACE_ID } from "@/lib/workspace";
 import { useEditorStore } from "@/stores/useEditorStore";
 
 export interface RecoveryScreenProps {
@@ -57,7 +58,7 @@ export function RecoveryScreen({ onRetry }: RecoveryScreenProps) {
           )}
           {t("backup.download")}
         </Button>
-        <a href="/w/default" className={buttonVariants({ variant: "outline" })}>
+        <a href={`/w/${WORKSPACE_ID}`} className={buttonVariants({ variant: "outline" })}>
           {t("recovery.home")}
         </a>
       </div>

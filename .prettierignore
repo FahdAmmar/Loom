@@ -4,9 +4,23 @@ package-lock.json
 .kilo
 test-results
 playwright-report
-.claude/skills/emil-kowalski
+# Third-party skills vendored from upstream (our own skills are formatted)
+.claude/skills/_licenses
+.claude/skills/animate
+.claude/skills/animation-performance
+.claude/skills/animation-vocabulary
+.claude/skills/apple-design
+.claude/skills/break-ui
+.claude/skills/choreograph
+.claude/skills/emil-design-eng
+.claude/skills/find-animation-opportunities
+.claude/skills/gestures
 .claude/skills/hallmark
 .claude/skills/impeccable
+.claude/skills/improve-animations
+.claude/skills/mobile-native
+.claude/skills/pick-ui-library
+.claude/skills/prototype
+.claude/skills/remove-animations
+.claude/skills/review-animations
 .claude/skills/taste-skill
-.claude/skills/security-guidance
-.claude/skills/typescript-lsp

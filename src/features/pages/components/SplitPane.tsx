@@ -8,8 +8,7 @@ import { pageToMarkdown } from "@/features/markdown/exportMarkdown";
 import { useT } from "@/i18n/useT";
 import { useSplitViewStore } from "@/stores/useSplitViewStore";
 import type { Page } from "@/types/entities";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 type PaneContent =
   | { status: "loading" }

@@ -78,7 +78,7 @@ describe("AppShell", () => {
     const main = await screen.findByRole("main");
     expect(within(main).getByRole("heading", { name: "Something went wrong" })).toBeVisible();
     // The shell around it is still there, so the person can navigate away.
-    expect(await screen.findByRole("link", { name: "Welcome to Loom" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Settings" }).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
   });
 

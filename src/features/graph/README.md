@@ -48,10 +48,16 @@ honored; the interaction model is the part that's now genuinely similar.
   unchanged
 
 **Not built:** a Forces/Groups/Display settings panel with live-adjustable
-sliders (Obsidian's actual panel), a local-graph mode (current page + its
-immediate neighbors only, rendered in a side panel rather than full-screen).
-Both are legitimate, substantial features in their own right rather than
-"finish what's already 90% there."
+sliders (Obsidian's actual panel). It is a substantial feature in its own right
+rather than "finish what's already 90% there."
+
+**Removed on purpose: the per-page "Connections" panel.** A small radial map at
+the bottom of every page (Direct links / Two steps) was built and then taken
+out. At panel size the labels were cut off and the nodes were hard to hit, and
+it repeated what the backlinks panel and the global Graph already show. Do not
+re-add it without a new design. `lib/localGraph.ts` and `LocalGraph.tsx` are
+gone; the `ConnectionsListView` here is the Graph page's accessible list, a
+different feature that stays.
 
 **Fixed: accessible alternative to the physics graph.** A force-directed
 SVG graph remains a hard case on its own — dragging nodes and reading

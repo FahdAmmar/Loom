@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
 import { EditorSkeleton } from "@/features/editor/components/EditorSkeleton";
 import { AppShell } from "@/layouts/AppShell";
+import { WORKSPACE_ID } from "@/lib/workspace";
 import { NotFoundRoute } from "@/routes/NotFoundRoute";
 import { PageRoute } from "@/routes/PageRoute";
 import { WorkspaceRoute } from "@/routes/WorkspaceRoute";
@@ -27,15 +28,13 @@ const TrashRoute = lazy(() =>
   import("@/routes/TrashRoute").then((m) => ({ default: m.TrashRoute })),
 );
 
-const DEFAULT_WORKSPACE = "default";
-
 export function App() {
   return (
     <BrowserRouter>
       <Suspense fallback={<EditorSkeleton />}>
         <Routes>
           <Route element={<AppShell />}>
-            <Route path="/" element={<Navigate to={`/w/${DEFAULT_WORKSPACE}`} replace />} />
+            <Route path="/" element={<Navigate to={`/w/${WORKSPACE_ID}`} replace />} />
             <Route path="/w/:workspaceId" element={<WorkspaceRoute />} />
             <Route path="/w/:workspaceId/p/:pageId" element={<PageRoute />} />
             <Route path="/w/:workspaceId/graph" element={<GraphRoute />} />

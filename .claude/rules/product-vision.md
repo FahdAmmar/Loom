@@ -21,7 +21,7 @@ Status is not kept here. Before specifying anything, check what already exists: 
 **Obsidian side**
 
 - Linking: `[[wikilinks]]`, aliases, links to a heading or a block, backlinks, unlinked mentions, outgoing links, embedding another note (`![[note]]`), links updated on rename.
-- Graph: global and local graph, filters, groups and colors, depth.
+- Graph: global graph, filters, groups and colors. No per-page local graph: it was built and removed on purpose (hard to read in a small panel).
 - Thinking tools: daily notes, nested tags, properties (frontmatter), outline, search operators, Canvas (an infinite board of notes), footnotes, callouts, Mermaid, math.
 - Workflow: command palette, quick switcher, tabs, split and stacked panes, custom hotkeys, themes and CSS snippets, plain Markdown files.
 

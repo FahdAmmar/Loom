@@ -11,8 +11,7 @@ import { usePageStore } from "@/stores/usePageStore";
 import type { Template } from "@/types/entities";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useT } from "@/i18n/useT";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 export function TemplatesRoute() {
   const t = useT();

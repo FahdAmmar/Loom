@@ -5,8 +5,7 @@ import { tabLinkProps } from "@/hooks/tabLinkProps";
 import { cn } from "@/lib/utils";
 import { usePageStore } from "@/stores/usePageStore";
 import { useT } from "@/i18n/useT";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 export function FavoritesList({ onNavigate }: { onNavigate?: () => void }) {
   const t = useT();

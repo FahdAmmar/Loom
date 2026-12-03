@@ -10,8 +10,7 @@ import { useToast } from "@/hooks/useToast";
 import { useT } from "@/i18n/useT";
 import { downloadBlob, slugify } from "@/lib/downloadFile";
 import { usePageStore } from "@/stores/usePageStore";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 export function MarkdownTransfer() {
   const t = useT();

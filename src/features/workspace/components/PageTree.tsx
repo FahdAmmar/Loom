@@ -22,8 +22,7 @@ import { usePageStore } from "@/stores/usePageStore";
 import { useSidebarStore } from "@/stores/useSidebarStore";
 import { useT } from "@/i18n/useT";
 import type { DragEndEvent } from "@dnd-kit/core";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 // Module-level so the sensors keep their identity: new option objects on every render make
 // dnd-kit rebuild its context and re-render every sortable item.

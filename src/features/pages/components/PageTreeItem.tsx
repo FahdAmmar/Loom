@@ -10,8 +10,7 @@ import { usePageStore } from "@/stores/usePageStore";
 import { useSidebarStore } from "@/stores/useSidebarStore";
 import type { Page } from "@/types/entities";
 import { useT } from "@/i18n/useT";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 interface PageTreeItemProps {
   page: Page;

@@ -1,8 +1,7 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 
 import { pageLinkLabel, pageLinkTitleOf } from "@/lib/pageLink";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 /** The query parameter that carries the block a link points at (read by `useScrollToBlock`). */
 export const BLOCK_QUERY_PARAM = "block";

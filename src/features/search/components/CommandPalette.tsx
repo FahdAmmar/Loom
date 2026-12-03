@@ -36,8 +36,7 @@ import { useSidebarStore } from "@/stores/useSidebarStore";
 import { usePageStore } from "@/stores/usePageStore";
 import { useSplitViewStore } from "@/stores/useSplitViewStore";
 import { useTabsStore } from "@/stores/useTabsStore";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 type PaletteItem =
   | { kind: "action"; id: string; label: string; icon: typeof Search; run: () => void }

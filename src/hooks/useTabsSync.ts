@@ -1,10 +1,11 @@
 import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router";
 
+import { WORKSPACE_ID } from "@/lib/workspace";
 import { usePageStore } from "@/stores/usePageStore";
 import { useTabsStore } from "@/stores/useTabsStore";
 
-export const TABS_HOME_PATH = "/w/default";
+export const TABS_HOME_PATH = `/w/${WORKSPACE_ID}`;
 
 /**
  * Keeps the tabs in line with the URL and with which pages still exist. Mounted once, in the app

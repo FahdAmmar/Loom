@@ -4,7 +4,6 @@ import { Link, useParams } from "react-router";
 
 import { EmptyState } from "@/components/EmptyState";
 import { EditorSkeleton } from "@/features/editor/components/EditorSkeleton";
-import { LocalGraph } from "@/features/graph/components/LocalGraph";
 import { BacklinksPanel } from "@/features/pages/components/BacklinksPanel";
 import { PageHeader } from "@/features/pages/components/PageHeader";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -92,7 +91,6 @@ export function PageRoute() {
           <Editor key={page.id} pageId={page.id} />
         </Suspense>
         <BacklinksPanel key={`backlinks-${page.id}`} pageId={page.id} />
-        <LocalGraph key={`local-graph-${page.id}`} pageId={page.id} />
       </div>
       {splitPage && (
         <Suspense fallback={null}>

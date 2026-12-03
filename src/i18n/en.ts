@@ -300,7 +300,7 @@ export const en = {
     "Type / to insert a block and drag its handle to reorder. Press Esc inside a block to select it, then act on several blocks at once.",
   "tour.step3.title": "Connect your pages",
   "tour.step3.body":
-    "Type [[ to link to another page. Linked pages appear under Connections on each page and in the Graph.",
+    "Type [[ to link to another page. Pages that link to a page are listed at its bottom, and every link shows up in the Graph.",
   "tour.step4.title": "Move fast",
   "tour.step4.body":
     "Press ⌘K to search or run commands, ⌘Z to undo, and ⌘⇧F for focus mode. All shortcuts are in Settings.",
@@ -364,11 +364,6 @@ export const en = {
   "outline.title": "On this page",
   "toc.title": "Table of contents",
   "toc.empty": "Add headings to this page to build its table of contents.",
-  "localGraph.title": "Connections",
-  "localGraph.label": "Map of the pages linked to this one",
-  "localGraph.direct": "Direct links",
-  "localGraph.twoSteps": "Two steps",
-  "localGraph.truncated": "Showing the closest {count} pages",
   "common.default": "Default",
   "pageStyle.title": "Page style",
   "pageStyle.scope": "Applies to this page only, on this device.",

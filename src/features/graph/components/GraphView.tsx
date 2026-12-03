@@ -18,8 +18,8 @@ import { TAG_COLOR_CLASSES } from "@/lib/tagColors";
 import { usePageStore } from "@/stores/usePageStore";
 import { useTagStore } from "@/stores/useTagStore";
 import type { Link, PageTag, Tag } from "@/types/entities";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
-const WORKSPACE_ID = "default";
 const MIN_SCALE = 0.35;
 const MAX_SCALE = 3;
 /** Below this zoom level, labels only show for the hovered node and its neighbors — Obsidian's declutter-when-zoomed-out behavior. */

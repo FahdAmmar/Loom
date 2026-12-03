@@ -18,8 +18,7 @@ import { usePageStore } from "@/stores/usePageStore";
 import { useEditorStore } from "@/stores/useEditorStore";
 import type { Page } from "@/types/entities";
 import { useT } from "@/i18n/useT";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 function SaveStatusIndicator() {
   const t = useT();

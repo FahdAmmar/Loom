@@ -8,8 +8,8 @@ import { useT } from "@/i18n/useT";
 import { cn } from "@/lib/utils";
 import { usePageStore } from "@/stores/usePageStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
-const WORKSPACE_ID = "default";
 const MAX_VISIBLE = 5;
 
 export function DailyNotesList({ onNavigate }: { onNavigate?: () => void }) {

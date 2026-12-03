@@ -13,3 +13,5 @@ Run these four gates in order and stop at the first failure — don't run a late
 4. `npm run build` — production build must complete cleanly
 
 If a gate fails, fix it, then re-run that gate (and only that one) before moving to the next. Report which gates passed. Don't tell the user a change is done until all four pass.
+
+These four gates do not run the browser tests. If the change touches a user-facing flow, also run `/e2e`.

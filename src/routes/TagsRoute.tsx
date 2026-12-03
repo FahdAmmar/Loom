@@ -10,8 +10,7 @@ import type { Page } from "@/types/entities";
 import { TAG_COLOR_CLASSES } from "@/lib/tagColors";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useT } from "@/i18n/useT";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 function TagGallery() {
   const t = useT();

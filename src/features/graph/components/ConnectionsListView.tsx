@@ -3,8 +3,7 @@ import { Link as RouterLink } from "react-router";
 import { useT } from "@/i18n/useT";
 import { normalizeForSearch } from "@/lib/normalizeText";
 import type { Link, Page } from "@/types/entities";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 interface ConnectionsListViewProps {
   pagesById: Record<string, Page>;

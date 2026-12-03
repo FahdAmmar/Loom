@@ -36,8 +36,7 @@ import { useSplitViewStore } from "@/stores/useSplitViewStore";
 import { getDescendantIds } from "@/lib/tree";
 import { useToast } from "@/hooks/useToast";
 import { usePageStore } from "@/stores/usePageStore";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 interface PageActionsMenuProps {
   pageId: string;

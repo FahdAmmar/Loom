@@ -22,8 +22,7 @@ import type { MessageKey } from "@/i18n";
 import { useT } from "@/i18n/useT";
 import { cn } from "@/lib/utils";
 import { useSidebarStore } from "@/stores/useSidebarStore";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 const NAV_ITEMS: { to: string; labelKey: MessageKey; icon: typeof Network }[] = [
   { to: `/w/${WORKSPACE_ID}/graph`, labelKey: "nav.graph", icon: Network },

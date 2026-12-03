@@ -5,8 +5,7 @@ import { useFindStore } from "@/stores/useFindStore";
 import { useFocusModeStore } from "@/stores/useFocusModeStore";
 import { usePageStore } from "@/stores/usePageStore";
 import { useSearchStore } from "@/stores/useSearchStore";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 /** Text selected on the page, offered as the first thing to find (like the browser's own find). */
 function selectedSingleLine(): string {

@@ -22,8 +22,7 @@ import {
   type TaskFilter,
   type TaskMetaPatch,
 } from "@/lib/tasks";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 type TaskGrouping = "page" | "due";
 

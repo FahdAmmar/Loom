@@ -1,0 +1,8 @@
+# One line-ending policy for the whole repository: LF in the repo and on checkout.
+# Windows checkouts that convert to CRLF break shell scripts and fail `npm run format:check`.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
+*.woff2 binary

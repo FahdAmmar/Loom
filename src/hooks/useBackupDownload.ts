@@ -3,8 +3,7 @@ import { useState } from "react";
 import { exportWorkspace } from "@/api/backup";
 import { downloadTextFile, slugify } from "@/lib/downloadFile";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 /** Downloads the whole workspace as a JSON file and records that a backup was made.
  * Throws if the export fails; callers decide how to tell the person. */

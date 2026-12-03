@@ -7,8 +7,7 @@ import { useTagStore } from "@/stores/useTagStore";
 import type { Tag } from "@/types/entities";
 import { TAG_COLOR_CLASSES } from "@/lib/tagColors";
 import { useT } from "@/i18n/useT";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 export function PageTags({ pageId }: { pageId: string }) {
   const t = useT();

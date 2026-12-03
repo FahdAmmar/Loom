@@ -41,8 +41,7 @@ import {
   type UiDirection,
   type ThemePreference,
 } from "@/stores/useSettingsStore";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 const THEME_OPTIONS: { value: ThemePreference; label: MessageKey; icon: typeof Sun }[] = [
   { value: "light", label: "theme.light", icon: Sun },

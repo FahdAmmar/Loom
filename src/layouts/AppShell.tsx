@@ -27,8 +27,7 @@ import { FocusModeExit } from "./FocusModeExit";
 import { Sidebar } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { Topbar } from "./Topbar";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 // The palette (and the fuzzy-search library behind it) is only needed once someone searches.
 const loadCommandPalette = () => import("@/features/search/components/CommandPalette");

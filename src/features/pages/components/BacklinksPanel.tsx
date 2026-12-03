@@ -6,8 +6,7 @@ import * as linksApi from "@/api/links";
 import type { BacklinkResult } from "@/api/links";
 import { tabLinkProps } from "@/hooks/tabLinkProps";
 import { useT } from "@/i18n/useT";
-
-const WORKSPACE_ID = "default";
+import { WORKSPACE_ID } from "@/lib/workspace";
 
 export function BacklinksPanel({ pageId }: { pageId: string }) {
   const t = useT();
